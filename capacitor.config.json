@@ -1,0 +1,8 @@
+{
+  "appId": "com.itemgiga.votetrack",
+  "appName": "VoteTrack For Sufi",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
