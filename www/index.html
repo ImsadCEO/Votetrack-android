@@ -791,6 +791,11 @@ function render() {
   if (MAPO) { try { MAPO.remove() } catch (e) { } MAPO = null }
   $("app").innerHTML = !sb ? `<div class="pg" style="text-align:center;padding-top:40px">${LOGO(72)}<h2>VoteTrack For Sufi</h2>${nt("Supabase is not connected. Paste your Project URL and anon key at the top of the script (look for PASTE_), then reload.")}</div>` : !READY ? `<div class="empty" style="padding-top:38vh"><span class="spin dark"></span></div>` : screen();
   document.documentElement.lang = S.lang; offb();
+  // Defer off-screen image work so long feeds and admin lists stay responsive.
+  document.querySelectorAll('#app img').forEach(img => {
+    if (!img.hasAttribute('loading')) img.loading = 'lazy';
+    if (!img.hasAttribute('decoding')) img.decoding = 'async';
+  });
   if (S.scr == "map" && sb) ensureLeaflet().then(() => { if (S.scr == "map") initMap() }).catch(() => { const el = $("map"); if (el) el.innerHTML = `<div class="empty">${b("The map could not load. Check your internet.", "Ba a iya loda taswira ba. Duba intanet.")}</div>` });
 }
 
@@ -1082,7 +1087,6 @@ V.submit = function () {
 <div class="lr"><span>LGA${RQ}</span><select id="l" onchange="fillW()" aria-label="LGA">${lgaOpts("")}</select></div>
 <div class="lr"><span>Ward${RQ}</span><select id="w" onchange="fillP()" aria-label="Ward"><option value="">${b("Select Ward", "Zaɓi Ward")}</option></select></div>
 <div class="lr"><span>Polling Unit${RQ}</span><select id="p" aria-label="Polling Unit"><option value="">${b("Select Polling Unit", "Zaɓi Rumfar Zaɓe")}</option></select></div>
-<div class="leg">${b("Data Reference: INEC Official Polling Unit Locator. Data verification: December 2026.", "Tushen bayanai: INEC Official Polling Unit Locator. Tabbatar da bayanai: Disamba 2026.")}</div>
 <button class="btn" id="sendb" onclick="sendRep()">${ic("send", "#fff", 22)} ${b("Send Report", "Aika Rahoto")}</button><div class="off">${ic("dl", "#1769d6", 50)} ${b("No network? It is saved on your phone and sent automatically when the network is restored.", "Babu network? Ana ajiye rahoton a wayarka kuma za a aika shi kai tsaye da zarar network ya dawo.")}</div><div id="msg"></div>
 <div class="note">${ic("info", "#e0a400", 22)} ${b("Reports will be reviewed before publication.", "Za a tantance rahotanni kafin a wallafa su.")}</div></div>` + nav();
 };
@@ -1443,7 +1447,15 @@ function locateMe() { if (!MAPO) return; MAPO.locate({ setView: true, maxZoom: 1
 const ENG = () => need("eng", async () => { const [l, c] = await Promise.all([q(sb.from("public_like_counts").select("*").limit(1000)), q(sb.from("public_comment_counts").select("*").limit(1000))]); const m = {}; l.data.forEach(x => (m[x.report_id] = m[x.report_id] || { l: 0, c: 0 }).l = x.likes); c.data.forEach(x => (m[x.report_id] = m[x.report_id] || { l: 0, c: 0 }).c = x.comments); return m }, null, () => { if (["home", "comm"].includes(S.scr)) render() });
 const engh = id => { const m = D.eng?.data?.[id] || { l: 0, c: 0 }; return `<span class="leg">${ic("heartf", "#d32f2f", 13)} ${m.l} · ${ic("chat", "#5b6b85", 13)} ${m.c}</span>` };
 function newsGlyph(size = 18) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 3.75h10.2L19 7.6v12.65a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.25V3.75Z" fill="#fff" stroke="#0b2a5b" stroke-width="1.7" stroke-linejoin="round"/><path d="M15 3.9v3.8h3.8" fill="#dce9ff" stroke="#0b2a5b" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 10h8M8 13h8M8 16h5" stroke="#1769d6" stroke-width="1.6" stroke-linecap="round"/><path d="M3 7.5v12.2a1.8 1.8 0 0 0 1.8 1.8h11.7" stroke="#1b8a3c" stroke-width="1.7" stroke-linecap="round"/></svg>`;
+  // VTFS news mark: globe + VTFS banner + red live indicator.
+  return `<svg width="${size}" height="${size}" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+    <circle cx="20" cy="25" r="17" fill="#eaf3ff" stroke="#1769d6" stroke-width="2.5"/>
+    <path d="M3 25h34M20 8c5 4.5 7.5 10.2 7.5 17S25 37.5 20 42M20 8c-5 4.5-7.5 10.2-7.5 17S15 37.5 20 42M7.5 15.5c7.8 3.4 17.2 3.4 25 0M7.5 34.5c7.8-3.4 17.2-3.4 25 0" stroke="#1769d6" stroke-width="1.35" opacity=".95"/>
+    <rect x="11" y="19" width="36" height="14" rx="5" fill="#0b2a5b" stroke="#fff" stroke-width="1.2"/>
+    <text x="29" y="28.7" text-anchor="middle" font-family="Arial,sans-serif" font-size="8.8" font-weight="800" letter-spacing=".25" fill="#fff">VTFS</text>
+    <circle cx="39.5" cy="11" r="5.5" fill="#e53935" stroke="#fff" stroke-width="1.5"/>
+    <circle cx="39.5" cy="11" r="1.6" fill="#fff"/>
+  </svg>`;
 }
 function newsMark() { return `<span class="news-mark" aria-label="${b("News", "Labari")}">${newsGlyph(18)}</span>`; }
 function newsThumb(n) {
@@ -1467,7 +1479,7 @@ V.newsdetail = function () {
   const x = d.data, n = x?.n;
   const mediaUrl = n?.media_path ? sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl : "";
   const body = n?.body || "";
-  return hd(b("News", "Labari"), { back: "updates" }) + `<div class="pg">${ld(d)}${n ? `<div class="card"><div style="display:flex;align-items:center;gap:8px">${newsMark()}<span class="leg">${b("News", "Labari")} · ${fdt(n.published_at || n.created_at)} · ${ago(n.published_at || n.created_at)}</span></div><h3 style="margin:10px 0 8px">${esc(n.title)}</h3>${mediaUrl ? (n.media_type === "video" ? `<video controls playsinline preload="metadata" style="width:100%;max-height:300px;border-radius:12px;margin:8px 0;background:#111;cursor:pointer" src="${esc(mediaUrl)}"></video>` : `<button type="button" class="news-media-open" onclick="openReportPhoto('${esc(mediaUrl)}')" aria-label="View news photo" style="display:block;width:100%;padding:0;border:0;background:transparent"><img loading="lazy" decoding="async" alt="${esc(n.title)}" style="width:100%;max-height:300px;object-fit:contain;border-radius:12px;margin:8px 0" src="${esc(mediaUrl)}"></button>`) : ""}${body ? `<div class="report-copy is-collapsed" id="report-copy-${n.id}" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px">${linkifyText(body)}</div>${body.length > 180 ? `<button class="report-more-btn" type="button" aria-expanded="false" onclick="toggleReportText('${n.id}')" id="report-more-${n.id}">${b("Read More", "Kara karantawa")} <span aria-hidden="true">⌄</span></button>` : ""}` : ""}
+  return hd(b("News", "Labari"), { back: "updates" }) + `<div class="pg">${ld(d)}${n ? `<div class="card"><div style="display:flex;align-items:center;gap:8px">${newsMark()}<span class="leg">${b("News", "Labari")} · ${fdt(n.published_at || n.created_at)} · ${ago(n.published_at || n.created_at)}</span></div><h3 style="margin:10px 0 8px">${esc(n.title)}</h3>${mediaUrl ? (n.media_type === "video" ? `<video controls playsinline preload="metadata" onclick="if(event.target===this)window.open('${esc(mediaUrl)}','_blank','noopener')" style="width:100%;max-height:300px;border-radius:12px;margin:8px 0;background:#111;cursor:pointer" src="${esc(mediaUrl)}"></video><a class="lnk" href="${esc(mediaUrl)}" target="_blank" rel="noopener">${b("Open video", "Buɗe bidiyo")}</a>` : `<a class="news-media-open" href="${esc(mediaUrl)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="${esc(n.title)}" style="width:100%;max-height:300px;object-fit:contain;border-radius:12px;margin:8px 0" src="${esc(mediaUrl)}"></a>`) : ""}${body ? `<div class="report-copy is-collapsed" id="report-copy-${n.id}" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px">${linkifyText(body)}</div>${body.length > 180 ? `<button class="report-more-btn" type="button" aria-expanded="false" onclick="toggleReportText('${n.id}')" id="report-more-${n.id}">${b("Read More", "Kara karantawa")} <span aria-hidden="true">⌄</span></button>` : ""}` : ""}
 <div class="act"><button class="lk ${x.mine ? "on" : ""}" aria-label="Like" onclick="toggleNewsLike('${n.id}')">${ic(x.mine ? "heartf" : "heart", x.mine ? "#d32f2f" : "#5b6b85", 22)} <b>${x.likes}</b></button><span class="leg comment-count">${ic("comment", "#5b6b85", 19)} ${x.comments.length}</span><button class="lk share-report-btn" type="button" onclick="shareNews('${n.id}')">${ic("share", "#1769d6", 21)} <b>${b("Share", "Raba")}</b></button></div></div>
 <div class="lb">${b("Comments", "Sharhi")}</div>${x.comments.map(c => `<div class="cm"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.author || "VoteTrack User")}</b><span class="leg">${fdta(c.created_at)}</span></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.body)}</div>${c.user_id == uid || isVer() ? `<a class="lnk" onclick="delNewsComment('${c.id}')">${b("Delete", "Share")}</a>` : ""}</div>`).join("") || empty(b("No comments yet. Be the first.", "Babu sharhi tukuna. Kai ne na farko."))}
 <textarea id="newscmt" placeholder="${b("Write a comment…", "Rubuta sharhi…")}" maxlength="1000"></textarea><button class="btn" onclick="postNewsComment('${n.id}')">${b("Post comment", "Aika sharhi")}</button><div id="newscmsg"></div>` : empty(b("This news is unavailable.", "Ba a samu wannan labari ba."))}</div>` + nav();
@@ -2513,8 +2525,8 @@ V.anews = function () {
   const d = need("anews", async () => (await q(sb.from("news").select("*").order("created_at", { ascending: false }).limit(100))).data, "anews");
   const e = S.nw ? (d.data || []).find(x => x.id == S.nw) : null;
   const previewUrl = e?.media_path ? sb.storage.from("news-media").getPublicUrl(e.media_path).data.publicUrl : "";
-  const preview = previewUrl && !S.nwRemoveMedia ? (e.media_type === "video" ? `<video controls playsinline preload="metadata" onclick="if(event.target===this)window.open('${esc(previewUrl)}','_blank','noopener')" style="width:100%;max-height:220px;border-radius:10px;cursor:pointer" src="${esc(previewUrl)}"></video><a class="lnk" href="${esc(previewUrl)}" target="_blank" rel="noopener">${b("Open video", "Buɗe bidiyo")}</a>` : `<button type="button" class="news-media-open" onclick="openReportPhoto('${esc(previewUrl)}')" aria-label="View news photo" style="display:block;width:100%;padding:0;border:0;background:transparent"><img alt="" style="width:100%;max-height:220px;object-fit:contain;border-radius:10px" src="${esc(previewUrl)}"></button>`) : "";
-  return hd(b("Publish News", "Wallafa Labarai"), { back: "admin" }) + `<div class="pg"><div class="card"><b>${e ? b("Edit news", "Gyara labari") : b("New news post", "Sabon labari")}</b><input class="in" id="nw_t" maxlength="180" placeholder="${b("News title", "Taken labari")}" value="${esc(e?.title || "")}"><textarea id="nw_b" maxlength="6000" placeholder="${b("Write the news…", "Rubuta labarin…")}">${esc(e?.body || "")}</textarea><div class="lb">${b("Add photo or video (optional)", "Ƙara hoto ko bidiyo (zaɓi)")}</div><label class="evb" style="display:flex;align-items:center;gap:10px;cursor:pointer">${ic("cam", "#1769d6", 28)}<span>${b("Choose photo or video", "Zaɓi hoto ko bidiyo")}</span><input type="file" id="nw_media" accept="image/*,video/*" style="display:none" onchange="previewNewsMedia(this)"></label><div class="leg" id="nw_file_name">${e?.media_path && !S.nwRemoveMedia ? b("Current media is attached. You can replace or remove it.", "Akwai hoto/bidiyo. Za ka iya sauyawa ko cirewa.") : b("Image up to 8 MB; video up to 50 MB.", "Hoto har 8 MB; bidiyo har 50 MB.")}</div>${e?.media_path ? `<div class="news-current-actions"><button class="btn o" type="button" onclick="markNewsMediaRemoval()">${b("Remove current media", "Cire hoton/bidiyon yanzu")}</button><button class="btn o" type="button" onclick="restoreNewsMedia()">${b("Keep current media", "A bar hoton/bidiyon yanzu")}</button></div>` : ""}<div id="nw_preview">${preview}</div><label class="chk"><input type="checkbox" id="nw_a" ${e?.active !== false ? "checked" : ""}> ${b("Publish in Latest Verified Updates only", "Wallafa a Latest Verified Updates kaɗai")}</label><button class="btn" onclick="saveNews()">${e ? b("Save changes", "Ajiye canje-canje") : b("Publish news", "Wallafa labari")}</button>${e ? `<button class="btn o" onclick="S.nw=null;S.nwRemoveMedia=false;render()">${b("Cancel edit", "Soke gyara")}</button>` : ""}<div id="nwmsg"></div></div>${ld(d)}${(d.data || []).map(n => `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(n.title)} ${newsMark()}</b><span class="pill ${n.active ? "" : "u"}">${n.active ? b("Published", "An wallafa") : b("Hidden", "A ɓoye")}</span></div>${n.media_path ? (n.media_type === "video" ? `<video controls playsinline preload="metadata" onclick="if(event.target===this)window.open('${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}','_blank','noopener')" style="width:100%;max-height:200px;border-radius:10px;cursor:pointer" src="${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}"></video><a class="lnk" href="${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}" target="_blank" rel="noopener">${b("Open video", "Buɗe bidiyo")}</a>` : `<button type="button" class="news-media-open" onclick="openReportPhoto('${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}')" aria-label="View news photo" style="display:block;width:100%;padding:0;border:0;background:transparent"><img alt="" style="width:100%;max-height:200px;object-fit:contain;border-radius:10px" src="${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}"></button>`) : ""}<div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(n.body)}</div><div class="leg">${fdta(n.created_at)}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn o" style="margin:0" onclick="S.nw='${n.id}';S.nwRemoveMedia=false;render();scrollTo(0,0)">${b("Edit", "Gyara")}</button><button class="btn r" style="margin:0" onclick="delNews('${n.id}')">${b("Delete", "Share")}</button></div></div>`).join("") || (d.ok && !d.err ? empty(b("No news yet.", "Babu labari tukuna.")) : "")}</div>` + nav();
+  const preview = previewUrl && !S.nwRemoveMedia ? (e.media_type === "video" ? `<video controls playsinline preload="metadata" onclick="if(event.target===this)window.open('${esc(previewUrl)}','_blank','noopener')" style="width:100%;max-height:220px;border-radius:10px;cursor:pointer" src="${esc(previewUrl)}"></video><a class="lnk" href="${esc(previewUrl)}" target="_blank" rel="noopener">${b("Open video", "Buɗe bidiyo")}</a>` : `<a class="news-media-open" href="${esc(previewUrl)}" target="_blank" rel="noopener"><img alt="" style="width:100%;max-height:220px;object-fit:contain;border-radius:10px" src="${esc(previewUrl)}"></a>`) : "";
+  return hd(b("Publish News", "Wallafa Labarai"), { back: "admin" }) + `<div class="pg"><div class="card"><b>${e ? b("Edit news", "Gyara labari") : b("New news post", "Sabon labari")}</b><input class="in" id="nw_t" maxlength="180" placeholder="${b("News title", "Taken labari")}" value="${esc(e?.title || "")}"><textarea id="nw_b" maxlength="6000" placeholder="${b("Write the news…", "Rubuta labarin…")}">${esc(e?.body || "")}</textarea><div class="lb">${b("Add photo or video (optional)", "Ƙara hoto ko bidiyo (zaɓi)")}</div><label class="evb" style="display:flex;align-items:center;gap:10px;cursor:pointer">${ic("cam", "#1769d6", 28)}<span>${b("Choose photo or video", "Zaɓi hoto ko bidiyo")}</span><input type="file" id="nw_media" accept="image/*,video/*" style="display:none" onchange="previewNewsMedia(this)"></label><div class="leg" id="nw_file_name">${e?.media_path && !S.nwRemoveMedia ? b("Current media is attached. You can replace or remove it.", "Akwai hoto/bidiyo. Za ka iya sauyawa ko cirewa.") : b("Image up to 8 MB; video up to 50 MB.", "Hoto har 8 MB; bidiyo har 50 MB.")}</div>${e?.media_path ? `<div class="news-current-actions"><button class="btn o" type="button" onclick="markNewsMediaRemoval()">${b("Remove current media", "Cire hoton/bidiyon yanzu")}</button><button class="btn o" type="button" onclick="restoreNewsMedia()">${b("Keep current media", "A bar hoton/bidiyon yanzu")}</button></div>` : ""}<div id="nw_preview">${preview}</div><label class="chk"><input type="checkbox" id="nw_a" ${e?.active !== false ? "checked" : ""}> ${b("Publish in Latest Verified Updates only", "Wallafa a Latest Verified Updates kaɗai")}</label><button class="btn" onclick="saveNews()">${e ? b("Save changes", "Ajiye canje-canje") : b("Publish news", "Wallafa labari")}</button>${e ? `<button class="btn o" onclick="S.nw=null;S.nwRemoveMedia=false;render()">${b("Cancel edit", "Soke gyara")}</button>` : ""}<div id="nwmsg"></div></div>${ld(d)}${(d.data || []).map(n => `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(n.title)} ${newsMark()}</b><span class="pill ${n.active ? "" : "u"}">${n.active ? b("Published", "An wallafa") : b("Hidden", "A ɓoye")}</span></div>${n.media_path ? (n.media_type === "video" ? `<video controls playsinline preload="metadata" onclick="if(event.target===this)window.open('${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}','_blank','noopener')" style="width:100%;max-height:200px;border-radius:10px;cursor:pointer" src="${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}"></video><a class="lnk" href="${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}" target="_blank" rel="noopener">${b("Open video", "Buɗe bidiyo")}</a>` : `<a class="news-media-open" href="${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}" target="_blank" rel="noopener"><img alt="" style="width:100%;max-height:200px;object-fit:contain;border-radius:10px" src="${esc(sb.storage.from("news-media").getPublicUrl(n.media_path).data.publicUrl)}"></a>`) : ""}<div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(n.body)}</div><div class="leg">${fdta(n.created_at)}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn o" style="margin:0" onclick="S.nw='${n.id}';S.nwRemoveMedia=false;render();scrollTo(0,0)">${b("Edit", "Gyara")}</button><button class="btn r" style="margin:0" onclick="delNews('${n.id}')">${b("Delete", "Share")}</button></div></div>`).join("") || (d.ok && !d.err ? empty(b("No news yet.", "Babu labari tukuna.")) : "")}</div>` + nav();
 };
 function markNewsMediaRemoval() {
   S.nwRemoveMedia = true;
@@ -2528,7 +2540,7 @@ function restoreNewsMedia() {
   const box = $("nw_preview"), label = $("nw_file_name");
   if (!e?.media_path || !box) return;
   const u = sb.storage.from("news-media").getPublicUrl(e.media_path).data.publicUrl;
-  box.innerHTML = e.media_type === "video" ? `<video controls playsinline preload="metadata" style="width:100%;max-height:220px;border-radius:10px;cursor:pointer" src="${esc(u)}"></video>` : `<a class="news-media-open" href="${esc(u)}" target="_blank" rel="noopener"><img alt="" style="width:100%;max-height:220px;object-fit:contain;border-radius:10px" src="${esc(u)}"></a>`;
+  box.innerHTML = e.media_type === "video" ? `<video controls playsinline preload="metadata" onclick="if(event.target===this)window.open('${esc(u)}','_blank','noopener')" style="width:100%;max-height:220px;border-radius:10px;cursor:pointer" src="${esc(u)}"></video><a class="lnk" href="${esc(u)}" target="_blank" rel="noopener">${b("Open video", "Buɗe bidiyo")}</a>` : `<a class="news-media-open" href="${esc(u)}" target="_blank" rel="noopener"><img alt="" style="width:100%;max-height:220px;object-fit:contain;border-radius:10px" src="${esc(u)}"></a>`;
   if (label) label.textContent = b("Current media is attached. You can replace or remove it.", "Akwai hoto/bidiyo. Za ka iya sauyawa ko cirewa.");
 }
 function previewNewsMedia(input) {
@@ -2540,7 +2552,7 @@ function previewNewsMedia(input) {
   if (f.size > (isVideo ? 50 : 8) * 1024 * 1024) { input.value = ""; box.innerHTML = nt(b(isVideo ? "Video must be 50 MB or smaller." : "Image must be 8 MB or smaller.", isVideo ? "Bidiyo kada ya wuce 50 MB." : "Hoto kada ya wuce 8 MB.")); return; }
   S.nwRemoveMedia = false;
   const url = URL.createObjectURL(f);
-  box.innerHTML = isVideo ? `<video controls playsinline style="width:100%;max-height:220px;border-radius:10px;cursor:pointer" src="${url}"></video>` : `<a class="news-media-open" href="${url}" target="_blank" rel="noopener"><img alt="" style="width:100%;max-height:220px;object-fit:contain;border-radius:10px" src="${url}"></a>`;
+  box.innerHTML = isVideo ? `<video controls playsinline onclick="if(event.target===this)window.open('${url}','_blank','noopener')" style="width:100%;max-height:220px;border-radius:10px;cursor:pointer" src="${url}"></video><a class="lnk" href="${url}" target="_blank" rel="noopener">${b("Open video", "Buɗe bidiyo")}</a>` : `<a class="news-media-open" href="${url}" target="_blank" rel="noopener"><img alt="" style="width:100%;max-height:220px;object-fit:contain;border-radius:10px" src="${url}"></a>`;
 }
 async function saveNews() {
   const m = $("nwmsg"), title = $("nw_t").value.trim(), body = $("nw_b").value.trim(), file = $("nw_media")?.files?.[0];
@@ -2604,4 +2616,114 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && PE
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => { }));
 { const sp = document.createElement("div"); sp.id = "splash"; sp.innerHTML = `<div>${LOGO(96)}<h1>VoteTrack For Sufi</h1><p>${b("Your Voice. Your Location. Your Report.", "Muryarka. Wurinka. Rahotonka.")}</p></div>`; document.body.appendChild(sp); setTimeout(() => sp.remove(), 1600) }
 
-</script></body></html>
+</script>
+<script>
+/* VoteTrack Android/WebView polish: pull-to-refresh on Home only. */
+(() => {
+  let startY = 0, pulling = false, refreshing = false;
+  const threshold = 76;
+  function indicator() {
+    let el = document.getElementById("vt-pull-indicator");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "vt-pull-indicator";
+      el.innerHTML = '<span class="spin"></span><span>Refreshing VoteTrack…</span>';
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+  async function refreshHome() {
+    if (refreshing) return;
+    refreshing = true;
+    const el = indicator();
+    el.classList.add("show");
+    if (!navigator.onLine) {
+      const label = el.querySelector("span:last-child");
+      if (label) label.textContent = "Offline — showing saved content";
+      setTimeout(() => el.classList.remove("show"), 1500);
+      refreshing = false;
+      return;
+    }
+    try {
+      if (typeof inval === "function") inval("home", "home_news", "ann", "eng", "nbadge");
+      ["home","home_news","ann","eng","nbadge"].forEach(k => {
+        try { localStorage.removeItem("vt_c_" + k); } catch (_) {}
+      });
+      if (typeof render === "function" && S?.scr === "home") render();
+      if (typeof reauth === "function") await reauth();
+      if (typeof flushQ === "function" && PEND?.length) await flushQ();
+      if (typeof refreshBadge === "function") await refreshBadge();
+    } catch (_) {}
+    setTimeout(() => {
+      el.classList.remove("show");
+      const label = el.querySelector("span:last-child");
+      if (label) label.textContent = "Refreshing VoteTrack…";
+      refreshing = false;
+    }, 1100);
+  }
+  document.addEventListener("touchstart", e => {
+    if (S?.scr !== "home" || VT_ACTIVE_OVERLAY || refreshing || window.scrollY > 2) return;
+    if (e.touches.length !== 1) return;
+    const t = e.target;
+    if (t && t.closest && t.closest("button,input,textarea,select,a,nav")) return;
+    startY = e.touches[0].clientY;
+    pulling = true;
+  }, {passive:true});
+  document.addEventListener("touchend", e => {
+    if (!pulling) return;
+    pulling = false;
+    const endY = e.changedTouches?.[0]?.clientY || startY;
+    if (endY - startY >= threshold && window.scrollY <= 2 && S?.scr === "home") refreshHome();
+  }, {passive:true});
+  document.addEventListener("touchcancel", () => { pulling = false; }, {passive:true});
+  window.VTAndroidBack = () => {
+    if (VT_ACTIVE_OVERLAY || history.state?.vtOverlay) { history.back(); return; }
+    if (history.state?.vtApp && history.state?.vtScreen && history.state.vtScreen !== "home") { history.back(); return; }
+    if (S?.scr && S.scr !== "home") { go("home"); return; }
+    return false;
+  };
+})();
+</script>
+<script>
+/* In-app image viewer: keeps photos inside VoteTrack and supports pinch, drag and button zoom. */
+(function(){
+  let viewer=null, scale=1, tx=0, ty=0, pointers=new Map(), startDist=0, startScale=1, startTx=0, startTy=0, lastMid=null;
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  function apply(){const im=viewer?.querySelector('.vtiv-image');if(im)im.style.transform=`translate(${tx}px,${ty}px) scale(${scale})`;}
+  function close(){if(!viewer)return;viewer.remove();viewer=null;document.body.style.overflow='';pointers.clear();scale=1;tx=ty=0;}
+  function zoomAt(next,cx,cy){const old=scale;next=clamp(next,1,5);if(next===old)return;const r=viewer.querySelector('.vtiv-stage').getBoundingClientRect();const x=cx-r.left-r.width/2,y=cy-r.top-r.height/2;tx=x-(x-tx)*(next/old);ty=y-(y-ty)*(next/old);scale=next;apply();}
+  window.openVTImage=function(url,alt='Image'){if(!url)return;close();scale=1;tx=ty=0;viewer=document.createElement('div');viewer.id='vt-image-viewer';viewer.className='vtiv';viewer.setAttribute('role','dialog');viewer.setAttribute('aria-modal','true');viewer.innerHTML=`<div class="vtiv-top"><span class="vtiv-caption"></span><div class="vtiv-actions"><button type="button" class="vtiv-btn vtiv-close" aria-label="Close">×</button></div></div><div class="vtiv-stage"><img class="vtiv-image" alt=""></div>`;viewer.querySelector('.vtiv-caption').textContent=alt||'Image';const im=viewer.querySelector('img');im.src=url;im.alt=alt||'Image';document.body.appendChild(viewer);document.body.style.overflow='hidden';viewer.addEventListener('click',e=>{if(e.target===viewer||e.target.classList.contains('vtiv-close'))close();});viewer.querySelector('.vtiv-stage').addEventListener('wheel',e=>{e.preventDefault();zoomAt(scale+(e.deltaY<0?.25:-.25),e.clientX,e.clientY);},{passive:false});viewer.querySelector('.vtiv-stage').addEventListener('dblclick',e=>zoomAt(scale>1?1:2.5,e.clientX,e.clientY));
+    const stage=viewer.querySelector('.vtiv-stage');stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointers.size===1){startTx=tx;startTy=ty;lastMid={x:e.clientX,y:e.clientY};}else if(pointers.size===2){const p=[...pointers.values()];startDist=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);startScale=scale;}});stage.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointers.size===2){const p=[...pointers.values()],d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);zoomAt(startScale*(d/(startDist||d)),(p[0].x+p[1].x)/2,(p[0].y+p[1].y)/2);}else if(scale>1&&lastMid){tx=startTx+e.clientX-lastMid.x;ty=startTy+e.clientY-lastMid.y;apply();}});const end=e=>{pointers.delete(e.pointerId);if(pointers.size===1){const p=[...pointers.values()][0];lastMid=p;startTx=tx;startTy=ty;}else if(!pointers.size)lastMid=null;};stage.addEventListener('pointerup',end);stage.addEventListener('pointercancel',end);viewer.querySelector('.vtiv-close').focus();};
+  document.addEventListener('click',e=>{const img=e.target.closest?.('img');if(!img||img.closest('#vt-image-viewer')||img.closest('.leaflet-container'))return;const url=img.currentSrc||img.src;if(!url||url.startsWith('data:image/svg'))return;e.preventDefault();e.stopPropagation();if(e.stopImmediatePropagation)e.stopImmediatePropagation();window.openVTImage(url,img.alt||img.getAttribute('aria-label')||'Image');},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&viewer)close();});
+})();
+</script>
+<script src="./native.js"></script></body></html>
+
+<style>
+/* Native Android WebView: retain the same responsive web-app proportions. */
+body.capacitor-native{min-height:100%;overscroll-behavior-y:contain}
+body.capacitor-native #app{width:100%;max-width:480px;min-height:100dvh;margin:0 auto}
+body.capacitor-native nav{max-width:464px}
+.news-mark{width:34px;height:34px;flex-basis:34px;border-radius:11px;background:linear-gradient(145deg,#f5f9ff,#dceaff);border:1px solid #c5d9f5;box-shadow:0 3px 8px rgba(11,42,91,.12)}
+.news-mark svg{width:21px;height:21px}
+.news-thumb-icon{background:linear-gradient(145deg,#f5f9ff,#dceaff);border:1px solid #c5d9f5;border-radius:12px;box-shadow:0 3px 8px rgba(11,42,91,.10)}
+#vt-pull-indicator{position:fixed;z-index:10001;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%) translateY(-70px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:24px;background:#0b2a5b;color:#fff;font:600 12px system-ui;box-shadow:0 5px 18px #0b2a5b44;transition:transform .18s,opacity .18s}
+#vt-pull-indicator.show{transform:translateX(-50%) translateY(0);opacity:1}
+#vt-pull-indicator .spin{width:14px;height:14px}
+
+/* Performance: let the browser defer off-screen card layout/paint in long feeds. */
+#app .card{content-visibility:auto;contain-intrinsic-size:auto 112px}
+#app img{max-width:100%;height:auto}
+#app img:not(.leaflet-tile){cursor:zoom-in}
+.vtiv{position:fixed;inset:0;z-index:20000;background:rgba(3,10,24,.97);display:flex;flex-direction:column;color:#fff;touch-action:none}
+.vtiv-top{min-height:54px;padding:calc(env(safe-area-inset-top,0px) + 7px) 12px 7px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#07152b}
+.vtiv-caption{font:600 13px system-ui;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.9}
+.vtiv-actions{display:flex;align-items:center;gap:7px;flex:none}
+.vtiv-btn{width:36px;height:36px;border:1px solid #ffffff45;border-radius:10px;background:#ffffff18;color:#fff;font-size:23px;line-height:1;display:grid;place-items:center}
+.vtiv-level{font:600 11px system-ui;min-width:38px;text-align:center}
+.vtiv-stage{position:relative;flex:1;min-height:0;overflow:hidden;display:grid;place-items:center;touch-action:none;user-select:none}
+.vtiv-image{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;transform-origin:center center;will-change:transform;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.vtiv-hint{padding:9px 12px calc(env(safe-area-inset-bottom,0px) + 9px);text-align:center;color:#d4deee;font:11px system-ui;opacity:.75}
+@media(prefers-reduced-motion:reduce){.vtiv-image{will-change:auto}}
+</style>
