@@ -801,6 +801,66 @@ window.VTSetOnlineStatus = connected => {
 document.addEventListener("input", e => { const t = e.target; if (t && t.tagName == "TEXTAREA") { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 420) + "px" } });
 let READY = false;
 function screen() { if (!SESS && !["login", "reset"].includes(S.scr)) S.scr = "login"; if (SESS && S.scr == "login") S.scr = "home"; return (V[S.scr] || V.home)() }
+function patchAppDOM(root, html) {
+  if (!root) return;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const virtual = document.createElement(root.tagName);
+  Array.from(root.attributes).forEach(a => virtual.setAttribute(a.name, a.value));
+  virtual.appendChild(template.content.cloneNode(true));
+  const active = document.activeElement;
+  const activeId = active && root.contains(active) ? active.id : "";
+  const activeValue = activeId ? active.value : null;
+  const sync = (oldNode, newNode) => {
+    if (!oldNode || !newNode || oldNode.nodeType !== newNode.nodeType ||
+        (oldNode.nodeType === 1 && oldNode.tagName !== newNode.tagName)) {
+      return newNode.cloneNode(true);
+    }
+    if (oldNode.nodeType === 3 || oldNode.nodeType === 8) {
+      if (oldNode.nodeValue !== newNode.nodeValue) oldNode.nodeValue = newNode.nodeValue;
+      return oldNode;
+    }
+    const keepValue = oldNode === active;
+    const attrs = new Map(Array.from(newNode.attributes, a => [a.name, a.value]));
+    Array.from(oldNode.attributes).forEach(a => { if (!attrs.has(a.name)) oldNode.removeAttribute(a.name); });
+    attrs.forEach((v, k) => { if (oldNode.getAttribute(k) !== v) oldNode.setAttribute(k, v); });
+    if (!keepValue && oldNode.tagName === "INPUT") {
+      if (oldNode.type === "checkbox" || oldNode.type === "radio") oldNode.checked = newNode.checked;
+      else if (oldNode.type !== "file") oldNode.value = newNode.value;
+    } else if (!keepValue && oldNode.tagName === "TEXTAREA") oldNode.value = newNode.value;
+    else if (!keepValue && oldNode.tagName === "SELECT") oldNode.value = newNode.value;
+    const oldChildren = Array.from(oldNode.childNodes);
+    const newChildren = Array.from(newNode.childNodes);
+    const keyed = new Map(oldChildren.filter(n => n.nodeType === 1 && n.id).map(n => [n.id, n]));
+    let cursor = oldNode.firstChild;
+    newChildren.forEach((fresh, index) => {
+      const key = fresh.nodeType === 1 && fresh.id ? fresh.id : "";
+      let match = key ? keyed.get(key) : null;
+      if (match && match.parentNode === oldNode) {
+        if (match !== cursor) oldNode.insertBefore(match, cursor);
+      } else if (!key && cursor && !cursor.id &&
+          cursor.nodeType === fresh.nodeType &&
+          (cursor.nodeType !== 1 || cursor.tagName === fresh.tagName)) {
+        match = cursor;
+      } else {
+        match = fresh.cloneNode(true);
+        oldNode.insertBefore(match, cursor);
+      }
+      const patched = sync(match, fresh);
+      if (patched !== match) oldNode.replaceChild(patched, match);
+      cursor = (patched || match).nextSibling;
+    });
+    while (cursor) { const next = cursor.nextSibling; oldNode.removeChild(cursor); cursor = next; }
+    return oldNode;
+  };
+  sync(root, virtual);
+  if (activeId) {
+    const restored = document.getElementById(activeId);
+    if (restored && restored !== document.activeElement) {
+      try { restored.focus({ preventScroll: true }); if (activeValue !== null && "value" in restored) restored.value = activeValue; } catch (_) {}
+    }
+  }
+}
 function render() {
   saveCurrentScreen();
   if (VT_HISTORY_READY && !VT_HISTORY_POPPING) {
@@ -810,7 +870,8 @@ function render() {
     }
   }
   if (MAPO) { try { MAPO.remove() } catch (e) { } MAPO = null }
-  $("app").innerHTML = !sb ? `<div class="pg" style="text-align:center;padding-top:40px">${LOGO(72)}<h2>VoteTrack For Sufi</h2>${nt("Supabase is not connected. Paste your Project URL and anon key at the top of the script (look for PASTE_), then reload.")}</div>` : !READY ? `<div class="empty" style="padding-top:38vh"><span class="spin dark"></span></div>` : screen();
+  const appHTML = !sb ? `<div class="pg" style="text-align:center;padding-top:40px">${LOGO(72)}<h2>VoteTrack For Sufi</h2>${nt("Supabase is not connected. Paste your Project URL and anon key at the top of the script (look for PASTE_), then reload.")}</div>` : !READY ? `<div class="empty" style="padding-top:38vh"><span class="spin dark"></span></div>` : screen();
+  patchAppDOM($("app"), appHTML);
   document.documentElement.lang = S.lang; offb();
   // Defer off-screen image work so long feeds and admin lists stay responsive.
   document.querySelectorAll('#app img').forEach(img => {
@@ -2775,9 +2836,22 @@ if ("serviceWorker" in navigator) addEventListener("load", () => navigator.servi
   document.addEventListener('touchstart',e=>{if(VT_ACTIVE_OVERLAY||VT_REFRESHING||e.touches.length!==1)return;const t=e.target;if(t?.closest?.('button,input,textarea,select,a,nav'))return;const sc=document.scrollingElement;const top=Math.max(window.scrollY||0,sc?.scrollTop||0);if(top>2)return;startY=e.touches[0].clientY;pulling=true;},{passive:true});
   document.addEventListener('touchend',e=>{if(!pulling)return;pulling=false;const endY=e.changedTouches?.[0]?.clientY||startY;if(endY-startY>=threshold)refreshAll();},{passive:true});
   document.addEventListener('touchcancel',()=>{pulling=false;},{passive:true});
-  // No automatic full-screen refresh: preserve the current screen until the user requests refresh.
+  setInterval(()=>{if(!document.hidden&&!VT_OFFLINE&&!VT_REFRESHING)refreshCurrentScreen();},60000);
   let vtLastHomeBack=0;
-  window.VTAndroidBack=()=>{if(VT_ACTIVE_OVERLAY||history.state?.vtOverlay){history.back();return true;}if(S?.scr&&S.scr!=='home'){go('home');return true;}const now=Date.now();if(now-vtLastHomeBack<2200){window.VTNativeBridge?.exitApp?.();return true;}vtLastHomeBack=now;const msg='Press back again to exit VoteTrack';let toast=document.getElementById('vt-exit-toast');if(!toast){toast=document.createElement('div');toast.id='vt-exit-toast';toast.textContent=msg;toast.style.cssText='position:fixed;z-index:30000;left:50%;bottom:28px;transform:translateX(-50%);background:#14233d;color:#fff;padding:11px 16px;border-radius:22px;font:500 13px system-ui;box-shadow:0 4px 18px #0004';document.body.appendChild(toast);}toast.textContent=msg;toast.style.display='block';clearTimeout(window.__vtExitToastTimer);window.__vtExitToastTimer=setTimeout(()=>{toast.style.display='none';},1700);return true;};
+  window.VTAndroidBack=()=>{
+    if(VT_ACTIVE_OVERLAY||history.state?.vtOverlay){history.back();return true;}
+    if(history.state?.vtApp&&history.state?.vtScreen&&history.state.vtScreen!=='home'){history.back();return true;}
+    if(S?.scr&&S.scr!=='home'){go('home');return true;}
+    const now=Date.now();
+    if(now-vtLastHomeBack<2200){window.VTNativeBridge?.exitApp?.();return true;}
+    vtLastHomeBack=now;
+    const msg='Press back again to exit VoteTrack';
+    let toast=document.getElementById('vt-exit-toast');
+    if(!toast){toast=document.createElement('div');toast.id='vt-exit-toast';toast.textContent=msg;toast.style.cssText='position:fixed;z-index:30000;left:50%;bottom:28px;transform:translateX(-50%);background:#14233d;color:#fff;padding:11px 16px;border-radius:22px;font:500 13px system-ui;box-shadow:0 4px 18px #0004';document.body.appendChild(toast);}
+    toast.textContent=msg;toast.style.display='block';clearTimeout(window.__vtExitToastTimer);
+    window.__vtExitToastTimer=setTimeout(()=>{toast.style.display='none';},1700);
+    return true;
+  };
 })();
 </script>
 <script>
