@@ -934,19 +934,29 @@ async function loadProfile() {
 }
 const cacheSess = () => { try { if (SESS?.user) localStorage.setItem("vt_sess", JSON.stringify({ id: SESS.user.id, email: SESS.user.email, created_at: SESS.user.created_at })) } catch (e) { } };
 async function clearBiometricIfAccountChanged(userId) {
-  if (!window.VTNativeBridge?.isNative || !userId) return;
+  if (!window.VTNativeBridge?.isNative || !userId) return false;
+  let savedUserId = null;
+  try { savedUserId = localStorage.getItem("vt_bio_user_id"); } catch (_) {}
   try {
-    const savedUserId = localStorage.getItem("vt_bio_user_id");
     const hasSaved = await window.VTNativeBridge.hasCredentials();
-    if (!hasSaved) { localStorage.removeItem("vt_bio_user_id"); return; }
-    // Older installs did not store the account UUID. Clear once rather than risk
-    // allowing a different account to inherit the previous account's fingerprint.
+    if (!hasSaved) {
+      try { localStorage.removeItem("vt_bio_user_id"); } catch (_) {}
+      S.vtBioSaved = false;
+      return true;
+    }
+    // If the saved account cannot be identified, remove the credential rather
+    // than let another account use it.
     if (!savedUserId || savedUserId !== userId) {
       await window.VTNativeBridge.deleteCredentials();
-      localStorage.removeItem("vt_bio_user_id");
+      try { localStorage.removeItem("vt_bio_user_id"); } catch (_) {}
       S.vtBioSaved = false;
+      return true;
     }
-  } catch (_) { /* Password login must not fail because biometric cleanup failed. */ }
+    return true;
+  } catch (_) {
+    // Never block password login because the Android biometric store is unavailable.
+    return false;
+  }
 }
 async function bootSession() {
   try { const { data } = await sb.auth.getSession(); if (data.session) { SESS = data.session; cacheSess(); return } } catch (e) { }
@@ -1013,7 +1023,7 @@ async function nativeBioLogin() {
     go("home");
   } catch (err) {
     const reason = String(err?.message || err || "").toLowerCase();
-    const notRecognized = /not recognized|not recognised|authentication failed|biometric.*failed|fingerprint.*failed|no match/.test(reason);
+    const notRecognized = /not recognized|not recognised|authentication failed|biometric.*(failed|not recognized|not recognised)|fingerprint.*(failed|not recognized|not recognised)|no match|no matching biometric|biometric authentication/.test(reason);
     const message = notRecognized
       ? b("Fingerprint not recognized. Please try again or sign in with your password.", "Ba a gane fingerprint ɗin ba. Ka sake gwadawa ko ka shiga da password.")
       : b("Fingerprint login was cancelled or could not be completed. Please use your password.", "An soke ko an kasa fingerprint login. Da fatan ka yi amfani da password.");
@@ -1171,6 +1181,10 @@ async function doAuth() {
     const low = String(detail).toLowerCase();
     const badCredentials = status === 401 ||
       /invalid login credentials|invalid password|incorrect password|wrong password|invalid pin|incorrect pin|invalid user id|user not found|invalid credentials/.test(low);
+    if (badCredentials) {
+      const passwordField = $("pw");
+      if (passwordField) passwordField.value = "";
+    }
     const deletedEmail = /vt_deleted_email_blocked|previously deleted|account.*deleted.*email|email.*blocked.*deleted/.test(low);
     const duplicateEmail = /user already registered|already registered|already been registered|email.*(already|exists)|duplicate key/.test(low);
     const unconfirmed = /email not confirmed|email.*not.*confirm|not confirmed/.test(low);
@@ -2747,6 +2761,14 @@ async function enableNativeBiometricFromScreen() {
   const verified = await verifyCredentialsForBiometric(identifier, password, expectedUserId);
   if (!verified) { if (m) m.innerHTML = nt(b("That password could not be verified for the signed-in account. Please try again.", "Ba a iya tabbatar da password ɗin account ɗin da ka shiga ba. Ka sake gwadawa.")); return; }
   try {
+    // A single secure-storage slot is used on this device. Remove a previous
+    // account's credential before saving this account's verified credentials.
+    const previousUserId = (() => { try { return localStorage.getItem("vt_bio_user_id"); } catch (_) { return null; } })();
+    const hasPrevious = await window.VTNativeBridge.hasCredentials();
+    if (hasPrevious && (!previousUserId || previousUserId !== expectedUserId)) {
+      await window.VTNativeBridge.deleteCredentials();
+      try { localStorage.removeItem("vt_bio_user_id"); } catch (_) {}
+    }
     await window.VTNativeBridge.saveCredentials(identifier, password);
     localStorage.setItem("vt_bio_user_id", expectedUserId);
     S.vtBioSaved = true;
@@ -2865,7 +2887,11 @@ render();
   PEND = [];
   if (sb) { await bootSession(); if (SESS) { try { PEND = (await qAll()).filter(r => r.userId === SESS.user.id) } catch (e) { PEND = [] } await loadProfile(); flushQ() } }
   READY = true; render();
-  await loadLocs(); render();
+  // Load the large location directory after the first screen is visible.
+  // Cached data is used immediately; refreshed data updates the current screen.
+  setTimeout(() => {
+    loadLocs().then(() => { if (READY) render(); }).catch(() => {});
+  }, 350);
 })();
 setInterval(() => { if (PEND.length && navigator.onLine && SESS) flushQ() }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && PEND.length && navigator.onLine) reauth().then(flushQ) });
