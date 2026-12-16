@@ -1,19 +1,20 @@
 {
   "name": "votetrack-for-sufi-android",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "VoteTrack For Sufi Android application",
   "scripts": {
-    "build": "echo Android build preparation complete"
+    "build": "npx cap sync android"
   },
   "dependencies": {
-    "@capacitor/android": "^7.4.3",
-    "@capacitor/app": "^7.1.0",
-    "@capacitor/core": "^7.4.3",
-    "@capgo/capacitor-native-biometric": "^7.0.0"
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/share": "^8.0.3",
+    "@capgo/capacitor-native-biometric": "^8.9.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.4.3",
+    "@capacitor/cli": "^8.7.1",
     "esbuild": "^0.25.0"
   }
 }
