@@ -15,9 +15,11 @@ jobs:
 
       - name: Check required project files
         run: |
-          test -f www/index.html || (echo "ERROR: www/index.html is missing" && exit 1)
-          test -f capacitor.config.json || (echo "ERROR: capacitor.config.json is missing" && exit 1)
-          test -f native-entry.js || (echo "ERROR: native-entry.js is missing" && exit 1)
+          test -f www/index.html
+          test -f capacitor.config.json
+          test -f native-entry.js
+          test -f android-res/mipmap-mdpi/ic_launcher.png
+          test -f android-res/mipmap-xxxhdpi/ic_launcher.png
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -38,34 +40,46 @@ jobs:
         run: npx esbuild native-entry.js --bundle --format=iife --outfile=www/native.js
 
       - name: Add Android platform
-        run: |
-          if [ ! -d android ]; then
-            npx cap add android
-          fi
+        run: npx cap add android
 
       - name: Sync Capacitor plugins
         run: npx cap sync android
 
-      - name: Apply and verify VoteTrack launcher icons
+      - name: Install VoteTrack launcher icons
         run: |
-          mkdir -p android/app/src/main/res
-          cp -R android-res/. android/app/src/main/res/
-          # Explicitly set both standard and round launcher icons in the generated manifest.
-          sed -i 's/android:icon="@mipmap\/ic_launcher"/android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher_round"/' android/app/src/main/AndroidManifest.xml
-          test -s android/app/src/main/res/mipmap-mdpi/ic_launcher.png
-          test -s android/app/src/main/res/mipmap-hdpi/ic_launcher.png
-          test -s android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
-          test -s android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-          test -s android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-          test -s android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png
-          test -s android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png
-          test -s android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
-          test -s android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
-          test -s android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
-          test -s android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          test -s android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
+          set -e
+          RES="android/app/src/main/res"
+          mkdir -p "$RES"
+          cp -R android-res/. "$RES/"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          android = '{http://schemas.android.com/apk/res/android}'
+          ET.register_namespace('android', 'http://schemas.android.com/apk/res/android')
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          app = root.find('application')
+          if app is None:
+              raise SystemExit('ERROR: AndroidManifest.xml has no application element')
+          app.set(android + 'icon', '@mipmap/ic_launcher')
+          app.set(android + 'roundIcon', '@mipmap/ic_launcher_round')
+          tree.write(manifest, encoding='utf-8', xml_declaration=True)
+          print('Updated launcher icon attributes in:', manifest)
+          print('icon =', app.get(android + 'icon'))
+          print('roundIcon =', app.get(android + 'roundIcon'))
+          PY
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -s "$RES/mipmap-$density/ic_launcher.png"
+            test -s "$RES/mipmap-$density/ic_launcher_round.png"
+          done
+          test -s "$RES/mipmap-anydpi-v26/ic_launcher.xml"
+          test -s "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
+          test -s "$RES/drawable-nodpi/ic_launcher_foreground.png"
+          test -s "$RES/values/ic_launcher_background.xml"
           grep -q 'android:icon="@mipmap/ic_launcher"' android/app/src/main/AndroidManifest.xml
           grep -q 'android:roundIcon="@mipmap/ic_launcher_round"' android/app/src/main/AndroidManifest.xml
+          echo 'VoteTrack launcher icon resources and manifest references are present.'
 
       - name: Build APK
         run: |
