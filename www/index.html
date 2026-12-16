@@ -822,9 +822,13 @@ function render() {
 
 async function refreshCurrentScreen() {
   if (VT_OFFLINE || !navigator.onLine && VT_NATIVE_ONLINE !== true || !READY || document.hidden) return;
+  const keepScreen = S.scr;
+  const keepY = window.scrollY || document.scrollingElement?.scrollTop || 0;
   Object.keys(D).forEach(k => { if (D[k]) { D[k].started = false; D[k].busy = false; } });
   try { await reauth(); if (PEND?.length && SESS) await flushQ(); } catch (_) {}
+  if (S.scr !== keepScreen) return;
   render();
+  requestAnimationFrame(() => { if (S.scr === keepScreen) window.scrollTo(0, keepY); });
 }
 
 /* ---------- offline queue (IndexedDB) ---------- */
@@ -2614,9 +2618,9 @@ V.pk = function () {
     if (typeof S.vtBioSaved !== "boolean") window.VTNativeBridge.hasCredentials().then(v => { S.vtBioSaved = !!v; if (S.scr === "pk") render(); }).catch(() => { S.vtBioSaved = false; });
     const saved = S.vtBioSaved === true;
     return hd("Fingerprint / Passkey", { back: "profile" }) + `<div class="pg">
-      <div class="card">${b("Enable fingerprint login for this Android device. Your fingerprint stays on your phone; VoteTrack stores your sign-in details in Android’s secure biometric-protected storage.", "Kunna shiga da fingerprint a wannan wayar Android. Fingerprint ɗinka yana nan a wayarka; VoteTrack zai adana bayanan shiga a amintaccen wurin Android mai kariyar fingerprint.")}</div>
+      <div class="card">${b("Confirm your account password. It will be encrypted by the device keystore and protected by face recognition", "Tabbatar da password na account ɗinka. Za a ɓoye shi a cikin device keystore kuma a kare shi da tantance fuska.")}</div>
       <div id="vtBioStatus" class="card">${saved ? okb(b("Fingerprint Login is enabled on this device.", "An kunna Fingerprint Login a wannan waya.")) : b("Fingerprint Login is not enabled yet.", "Ba a kunna Fingerprint Login ba tukuna.")}</div>
-      ${saved ? `<button class="btn r" onclick="disableNativeBiometric()">${b("Disable Fingerprint Login", "Kashe Fingerprint Login")}</button>` : `<div class="card"><b>${b("Confirm your login details to enable fingerprint", "Tabbatar da bayanan shigarka domin kunna fingerprint")}</b><div class="fld">${ic("user", "#7b8aa5", 20)}<input class="in" id="vtBioUser" type="text" placeholder="${b("Email or User ID", "Email ko User ID")}" autocomplete="username"></div><div class="fld">${ic("lock", "#7b8aa5", 20)}<input class="in" id="vtBioPass" type="password" placeholder="Password" autocomplete="current-password"></div><button class="btn" onclick="enableNativeBiometricFromScreen()">${ic("fp", "#fff", 22)} ${b("Enable Fingerprint Login", "Kunna Fingerprint Login")}</button><div id="pkmsg"></div></div>`}
+      ${saved ? `<button class="btn r" onclick="disableNativeBiometric()">${b("Disable Fingerprint Login", "Kashe Fingerprint Login")}</button>` : `<div class="card"><div class="fld">${ic("lock", "#7b8aa5", 20)}<input class="in" id="vtBioPass" type="password" placeholder="${b("Account password", "Password na account")}" autocomplete="current-password"></div><button class="btn" onclick="enableNativeBiometricFromScreen()">${ic("fp", "#fff", 22)} ${b("Enable Fingerprint Login", "Kunna Fingerprint Login")}</button><div id="pkmsg"></div></div>`}
       <div class="leg">${b("You can still log in with your password at any time.", "Za ka iya ci gaba da shiga da password a kowane lokaci.")}</div>
     </div>` + nav();
   }
@@ -2628,22 +2632,35 @@ ${(d.data || []).length ? `<div class="card" style="padding:0 10px">${d.data.map
 </div>` + nav();
 };
 async function enableNativeBiometricFromScreen() {
-  const m = $("pkmsg"), identifier = $("vtBioUser")?.value.trim(), password = $("vtBioPass")?.value;
-  if (!identifier || !password) { if (m) m.innerHTML = nt(b("Enter your Email or User ID and password first.", "Da farko saka Email ko User ID da password.")); return; }
-  if (password.length < 6) { if (m) m.innerHTML = nt(b("Please check your password.", "Da fatan ka duba password ɗinka.")); return; }
+  const m = $("pkmsg"), password = $("vtBioPass")?.value;
+  const expectedUserId = SESS?.user?.id;
+  const identifier = SESS?.user?.email || PROF?.user_code || "";
+  if (!password) { if (m) m.innerHTML = nt(b("Enter your account password.", "Saka password na account ɗinka.")); return; }
+  if (!identifier || !expectedUserId) { if (m) m.innerHTML = nt(b("Please sign in again before enabling fingerprint login.", "Da fatan ka sake shiga kafin kunna fingerprint.")); return; }
   if (m) m.innerHTML = `<div class="empty"><span class="spin dark"></span></div>`;
   const available = await nativeBioAvailable();
   if (!available) { if (m) m.innerHTML = nt(b("Fingerprint or device screen lock is not available. Set it up in Android Settings first.", "Ba a samu fingerprint ko screen lock ba. Ka fara saita shi a Android Settings.")); return; }
-  const verified = await verifyCredentialsForBiometric(identifier, password);
-  if (!verified) { if (m) m.innerHTML = nt(b("Those login details could not be verified. Please check them and try again.", "Ba a iya tabbatar da bayanan shiga ba. Ka duba su ka sake gwadawa.")); return; }
+  const verified = await verifyCredentialsForBiometric(identifier, password, expectedUserId);
+  if (!verified) { if (m) m.innerHTML = nt(b("That password could not be verified for the signed-in account. Please try again.", "Ba a iya tabbatar da password ɗin account ɗin da ka shiga ba. Ka sake gwadawa.")); return; }
   try { await window.VTNativeBridge.saveCredentials(identifier, password); S.vtBioSaved = true; render(); }
   catch (_) { if (m) m.innerHTML = nt(b("Fingerprint setup was cancelled or could not be completed. Password login is still available.", "An soke ko an kasa kammala saitin fingerprint. Password login yana nan.")); }
 }
-async function verifyCredentialsForBiometric(identifier, password) {
+async function verifyCredentialsForBiometric(identifier, password, expectedUserId) {
   try {
-    if (identifier.includes("@")) { const { error } = await sb.auth.signInWithPassword({ email: identifier, password }); if (error) return false; }
-    else { const { data, error } = await sb.functions.invoke("clever-processor", { body: { identifier, password } }); if (error || !data?.session) return false; const { error: se } = await sb.auth.setSession(data.session); if (se) return false; }
-    SESS = (await sb.auth.getSession()).data.session; await loadProfile(); return true;
+    let verifiedUserId = null;
+    if (identifier.includes("@")) {
+      const { data, error } = await sb.auth.signInWithPassword({ email: identifier, password });
+      if (error) return false;
+      verifiedUserId = data?.user?.id;
+    } else {
+      const { data, error } = await sb.functions.invoke("clever-processor", { body: { identifier, password } });
+      if (error || !data?.session) return false;
+      verifiedUserId = data.session.user?.id;
+      const { error: se } = await sb.auth.setSession(data.session);
+      if (se) return false;
+    }
+    if (!verifiedUserId || verifiedUserId !== expectedUserId) return false;
+    SESS = (await sb.auth.getSession()).data.session; await loadProfile(); return !!SESS?.user?.id && SESS.user.id === expectedUserId;
   } catch (_) { return false; }
 }
 
@@ -2758,8 +2775,9 @@ if ("serviceWorker" in navigator) addEventListener("load", () => navigator.servi
   document.addEventListener('touchstart',e=>{if(VT_ACTIVE_OVERLAY||VT_REFRESHING||e.touches.length!==1)return;const t=e.target;if(t?.closest?.('button,input,textarea,select,a,nav'))return;const sc=document.scrollingElement;const top=Math.max(window.scrollY||0,sc?.scrollTop||0);if(top>2)return;startY=e.touches[0].clientY;pulling=true;},{passive:true});
   document.addEventListener('touchend',e=>{if(!pulling)return;pulling=false;const endY=e.changedTouches?.[0]?.clientY||startY;if(endY-startY>=threshold)refreshAll();},{passive:true});
   document.addEventListener('touchcancel',()=>{pulling=false;},{passive:true});
-  setInterval(()=>{if(!document.hidden&&!VT_OFFLINE&&!VT_REFRESHING)refreshCurrentScreen();},60000);
-  window.VTAndroidBack=()=>{if(VT_ACTIVE_OVERLAY||history.state?.vtOverlay){history.back();return;}if(history.state?.vtApp&&history.state?.vtScreen&&history.state.vtScreen!=='home'){history.back();return;}if(S?.scr&&S.scr!=='home'){go('home');return;}return false;};
+  // No automatic full-screen refresh: preserve the current screen until the user requests refresh.
+  let vtLastHomeBack=0;
+  window.VTAndroidBack=()=>{if(VT_ACTIVE_OVERLAY||history.state?.vtOverlay){history.back();return true;}if(S?.scr&&S.scr!=='home'){go('home');return true;}const now=Date.now();if(now-vtLastHomeBack<2200){window.VTNativeBridge?.exitApp?.();return true;}vtLastHomeBack=now;const msg='Press back again to exit VoteTrack';let toast=document.getElementById('vt-exit-toast');if(!toast){toast=document.createElement('div');toast.id='vt-exit-toast';toast.textContent=msg;toast.style.cssText='position:fixed;z-index:30000;left:50%;bottom:28px;transform:translateX(-50%);background:#14233d;color:#fff;padding:11px 16px;border-radius:22px;font:500 13px system-ui;box-shadow:0 4px 18px #0004';document.body.appendChild(toast);}toast.textContent=msg;toast.style.display='block';clearTimeout(window.__vtExitToastTimer);window.__vtExitToastTimer=setTimeout(()=>{toast.style.display='none';},1700);return true;};
 })();
 </script>
 <script>
