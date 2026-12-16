@@ -1,1 +1,85 @@
+workflows:
+  votetrack-android:
+    name: VoteTrack For Sufi Android APK
+    max_build_duration: 60
+    instance_type: mac_mini_m2
 
+    environment:
+      node: 22
+      java: 21
+
+    cache:
+      cache_paths:
+        - $HOME/.npm
+        - $HOME/.gradle/caches
+        - $CM_BUILD_DIR/node_modules
+
+    scripts:
+      - name: Check project files
+        script: |
+          set -e
+          test -f package.json
+          test -f capacitor.config.json
+          test -f native-entry.js
+          test -f www/index.html
+          test -d android-res
+
+      - name: Install Node dependencies
+        script: |
+          npm install
+
+      - name: Bundle native bridge
+        script: |
+          npx esbuild native-entry.js --bundle --format=iife --outfile=www/native.js
+
+      - name: Create Android project
+        script: |
+          npx cap add android
+
+      - name: Sync Capacitor plugins
+        script: |
+          npx cap sync android
+
+      - name: Apply VoteTrack launcher icons
+        script: |
+          set -e
+          RES="android/app/src/main/res"
+          mkdir -p "$RES"
+          cp -R android-res/. "$RES/"
+
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          android = "{http://schemas.android.com/apk/res/android}"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("AndroidManifest.xml has no application element")
+
+          app.set(android + "icon", "@mipmap/ic_launcher")
+          app.set(android + "roundIcon", "@mipmap/ic_launcher_round")
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print("VoteTrack launcher icon references applied.")
+          PY
+
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -s "$RES/mipmap-$density/ic_launcher.png"
+            test -s "$RES/mipmap-$density/ic_launcher_round.png"
+          done
+          test -s "$RES/mipmap-anydpi-v26/ic_launcher.xml"
+          test -s "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
+
+      - name: Build debug APK
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+    artifacts:
+      - android/app/build/outputs/apk/debug/app-debug.apk
+      - android/app/build/outputs/**/*.log
