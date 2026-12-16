@@ -1,0 +1,80 @@
+name: Build VoteTrack Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check required project files
+        run: |
+          test -f www/index.html || (echo "ERROR: www/index.html is missing" && exit 1)
+          test -f capacitor.config.json || (echo "ERROR: capacitor.config.json is missing" && exit 1)
+          test -f native-entry.js || (echo "ERROR: native-entry.js is missing" && exit 1)
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Bundle native bridge
+        run: npx esbuild native-entry.js --bundle --format=iife --outfile=www/native.js
+
+      - name: Add Android platform
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Sync Capacitor plugins
+        run: npx cap sync android
+
+      - name: Apply and verify VoteTrack launcher icons
+        run: |
+          mkdir -p android/app/src/main/res
+          cp -R android-res/. android/app/src/main/res/
+          # Explicitly set both standard and round launcher icons in the generated manifest.
+          sed -i 's/android:icon="@mipmap\/ic_launcher"/android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher_round"/' android/app/src/main/AndroidManifest.xml
+          test -s android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+          test -s android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+          test -s android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+          test -s android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+          test -s android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          test -s android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png
+          test -s android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png
+          test -s android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
+          test -s android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
+          test -s android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
+          test -s android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          test -s android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
+          grep -q 'android:icon="@mipmap/ic_launcher"' android/app/src/main/AndroidManifest.xml
+          grep -q 'android:roundIcon="@mipmap/ic_launcher_round"' android/app/src/main/AndroidManifest.xml
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoteTrack-For-Sufi-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
