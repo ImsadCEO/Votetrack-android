@@ -20,8 +20,10 @@ GitHub Actions runs on push to `main` or manually through Actions → Build Vote
 ## Native features included in this project
 - Capacitor 8 runtime.
 - Android native Share Sheet for news and public reports.
-- Native biometric credential vault. Credentials are stored with biometric access control and are not placed in localStorage.
-- Existing WebAuthn/passkey code remains in the app.
+- Native biometric credential vault using Android biometric-protected storage. Credentials are not placed in localStorage.
+- Native network monitoring, offline status banner, friendly offline errors, pull-to-refresh on every screen, and periodic refresh.
+- The existing web passkey code is retained for browser use; Android uses the native fingerprint flow inside the existing “Fingerprint / Passkey login” profile entry.
+- Official Android launcher icon resources are applied during the build.
 
 ## Important
-The APK must be built and installed on a real Android device to verify the biometric prompt and share sheet. This package has not been device-tested here. The first successful password login can offer to enable Fingerprint Login. The profile screen includes a disable control.
+The APK must be built and installed on a real Android device to verify the biometric prompt and share sheet. This package has not been device-tested here. To enable or disable Android Fingerprint Login, open Profile → Fingerprint / Passkey login. The live website source at the repository root remains unchanged; Android builds from `www/index.html`.
