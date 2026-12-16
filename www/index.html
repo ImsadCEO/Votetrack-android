@@ -2,8 +2,8 @@
 <html lang="ha"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b2a5b">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./favicon.png" type="image/png">
 <title>VoteTrack For Sufi</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
@@ -108,7 +108,7 @@ nav{box-shadow:0 -2px 10px #0b2a5b14}nav .on{position:relative}nav .on:before{co
 .maplg{position:absolute;right:8px;bottom:22px;z-index:1000;background:#fff;border-radius:10px;padding:8px;font-size:12px;box-shadow:0 1px 4px #0004}.maplg div{display:flex;gap:6px;align-items:center;margin:2px 0}
 .locb{position:absolute;left:10px;top:10px;z-index:1000;background:#fff;border:0;border-radius:8px;padding:8px;box-shadow:0 1px 4px #0004;cursor:pointer;display:grid;place-items:center}
 .spin{display:inline-block;width:16px;height:16px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:rot .7s linear infinite;flex:none}.spin.dark{border-color:#1b8a3c44;border-top-color:#1b8a3c}@keyframes rot{to{transform:rotate(360deg)}}
-.offb{position:fixed;top:0;left:0;right:0;z-index:60;background:#b45309;color:#fff;text-align:center;font-size:12px;padding:4px 8px;display:none}
+.offb{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;z-index:10050;background:#b45309;color:#fff;text-align:center;font-size:12px;padding:4px 8px;display:none}
 .empty{text-align:center;color:var(--mut);padding:22px 8px;font-size:13px}
 .chk{display:flex;gap:8px;align-items:center;margin:10px 0;font-weight:600}.chk input{width:20px;height:20px;flex:none}
 .codebox{font:700 22px/1.2 ui-monospace,Menlo,monospace;letter-spacing:2px;text-align:center;background:#f3f7fd;border:1px dashed var(--blue);border-radius:10px;padding:12px;margin:8px 0;user-select:all}
@@ -618,7 +618,15 @@ const isMain = () => PROF?.role == "main_admin";
 
 /* ---------- generic data loader with cache ---------- */
 const D = {};
-const q = async p => { const { data, error, count } = await p; if (error) throw error; return { data, count } };
+let VT_REFRESHING = false;
+let VT_NATIVE_ONLINE = null;
+const vtNetworkMessage = () => b("No internet connection. Please check your network and try again. Saved content will remain available.", "Babu haɗin intanet. Duba network ɗinka ka sake gwadawa. Abubuwan da aka ajiye za su ci gaba da kasancewa.");
+const vtFriendlyError = e => {
+  const msg = String(e?.message || e || "");
+  if (VT_OFFLINE || VT_NATIVE_ONLINE === false || !navigator.onLine || /failed to fetch|network request failed|load failed|fetch failed|functionsfetcherror/i.test(msg)) return vtNetworkMessage();
+  return msg || b("Something went wrong. Please try again.", "Wani abu bai yi daidai ba. Ka sake gwadawa.");
+};
+const q = async p => { try { const { data, error, count } = await p; if (error) throw error; return { data, count } } catch (e) { throw new Error(vtFriendlyError(e)); } };
 async function loadThumbs(ids) {
   if (!ids.length) return {};
   const { data } = await q(sb.from("public_report_media").select("report_id,kind,storage_path").in("report_id", ids));
@@ -635,7 +643,7 @@ async function loadMedia(rid) {
 }
 async function fnCall(name, body) {
   const { data, error } = await sb.functions.invoke(name, { body });
-  if (error) { let msg = error.message; if (error.name == "FunctionsFetchError") msg = b("Could not reach the function “" + name + "”. Check that it is deployed, that its name is exactly “" + name + "”, and that “Verify JWT” is switched OFF in its Settings.", "Ba a iya isa ga function “" + name + "” ba. Duba cewa an Deploy ɗinsa, sunansa daidai “" + name + "” ne, kuma an kashe “Verify JWT” a Settings ɗinsa."); try { const j = await error.context.json(); if (j && j.error) msg = j.error } catch (e) { } throw new Error(msg) }
+  if (error) { let msg = vtFriendlyError(error); if (error.name == "FunctionsFetchError" && navigator.onLine) msg = b("The service is temporarily unavailable. Please try again shortly.", "Sabis ɗin bai samu a yanzu ba. Ka sake gwadawa nan ba da jimawa ba."); try { const j = await error.context.json(); if (j && j.error) msg = j.error } catch (e) { } throw new Error(msg) }
   if (data && data.error) throw new Error(data.error);
   return data;
 }
@@ -646,7 +654,7 @@ function need(k, fn, scr, cb) {
   const cached = CACHEABLE.test(k);
   if (cached) { try { const c = JSON.parse(localStorage.getItem("vt_c_" + k)); if (c != null) { d.data = c; d.ok = true } } catch (e) { } }
   fn().then(r => { d.data = r; d.err = null; d.stale = false; if (cached) { try { localStorage.setItem("vt_c_" + k, JSON.stringify(r)) } catch (e) { } } })
-    .catch(e => { if (cached && d.data != null) { d.stale = true; d.err = null } else d.err = (e && e.message) || String(e) })
+    .catch(e => { if (cached && d.data != null) { d.stale = true; d.err = null } else d.err = vtFriendlyError(e) })
     .finally(() => { d.busy = false; d.ok = true; if (!scr || S.scr == scr) (cb || renderSoon)() });
   return d;
 }
@@ -775,8 +783,21 @@ const R = (i, t, r = "", f = "") => `<div class="row" ${f ? `onclick="${f}"` : `
 const empty = t => `<div class="empty">${t}</div>`;
 
 /* ---------- offline banner + render ---------- */
-function offb() { let e = $("offb"); if (!e) { e = document.createElement("div"); e.id = "offb"; e.className = "offb"; document.body.appendChild(e) } e.textContent = b("You are offline. Reports are saved on your phone.", "Babu network. Ana ajiye rahotanni a wayarka."); e.style.display = navigator.onLine ? "none" : "block" }
-addEventListener("offline", offb); addEventListener("online", async () => { offb(); await reauth(); flushQ() });
+let VT_OFFLINE = VT_NATIVE_ONLINE === null ? !navigator.onLine : !VT_NATIVE_ONLINE;
+function offb() {
+  VT_OFFLINE = VT_NATIVE_ONLINE === null ? !navigator.onLine : !VT_NATIVE_ONLINE;
+  let e = $("offb");
+  if (!e) { e = document.createElement("div"); e.id = "offb"; e.className = "offb"; document.body.appendChild(e); }
+  e.textContent = b("No internet connection. Some content may be unavailable; reports are saved on your phone.", "Babu haɗin intanet. Wasu bayanai ba za su samu ba; ana ajiye rahotanni a wayarka.");
+  e.style.display = VT_OFFLINE ? "block" : "none";
+  e.setAttribute("role", "status");
+}
+addEventListener("offline", () => { VT_NATIVE_ONLINE = false; VT_OFFLINE = true; offb(); });
+addEventListener("online", async () => { VT_NATIVE_ONLINE = true; VT_OFFLINE = false; offb(); await reauth(); flushQ(); refreshCurrentScreen(); });
+window.VTSetOnlineStatus = connected => {
+  VT_NATIVE_ONLINE = !!connected; VT_OFFLINE = !connected; offb();
+  if (connected) { reauth().then(() => { flushQ(); refreshCurrentScreen(); }); }
+};
 document.addEventListener("input", e => { const t = e.target; if (t && t.tagName == "TEXTAREA") { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 420) + "px" } });
 let READY = false;
 function screen() { if (!SESS && !["login", "reset"].includes(S.scr)) S.scr = "login"; if (SESS && S.scr == "login") S.scr = "home"; return (V[S.scr] || V.home)() }
@@ -797,6 +818,13 @@ function render() {
     if (!img.hasAttribute('decoding')) img.decoding = 'async';
   });
   if (S.scr == "map" && sb) ensureLeaflet().then(() => { if (S.scr == "map") initMap() }).catch(() => { const el = $("map"); if (el) el.innerHTML = `<div class="empty">${b("The map could not load. Check your internet.", "Ba a iya loda taswira ba. Duba intanet.")}</div>` });
+}
+
+async function refreshCurrentScreen() {
+  if (VT_OFFLINE || !navigator.onLine && VT_NATIVE_ONLINE !== true || !READY || document.hidden) return;
+  Object.keys(D).forEach(k => { if (D[k]) { D[k].started = false; D[k].busy = false; } });
+  try { await reauth(); if (PEND?.length && SESS) await flushQ(); } catch (_) {}
+  render();
 }
 
 /* ---------- offline queue (IndexedDB) ---------- */
@@ -874,6 +902,11 @@ async function nativeBioLogin() {
   if (!window.VTNativeBridge || !window.VTNativeBridge.isNative) return;
   if (m) m.innerHTML = `<div class="empty"><span class="spin dark"></span></div>`;
   try {
+    const hasSaved = await window.VTNativeBridge.hasCredentials();
+    if (!hasSaved) {
+      if (m) m.innerHTML = nt(b("First open Profile → Fingerprint / Passkey login and enable Fingerprint Login.", "Da farko buɗe Profile → Fingerprint / Passkey login sannan ka kunna Fingerprint Login."));
+      return;
+    }
     const saved = await window.VTNativeBridge.getCredentials();
     if (!saved || !saved.username || !saved.password) {
       if (m) m.innerHTML = nt(b("Sign in with your password once, then enable Fingerprint Login from your profile.", "Da farko shiga da password, sannan ka kunna Fingerprint Login daga profile ɗinka."));
@@ -895,13 +928,6 @@ async function nativeBioLogin() {
     }
     SESS = (await sb.auth.getSession()).data.session;
     await loadProfile();
-    if (!up && window.VTNativeBridge?.isNative) {
-      let alreadyEnabled = false;
-      try { alreadyEnabled = await window.VTNativeBridge.hasCredentials(); } catch (_) {}
-      if (!alreadyEnabled && confirm(b("Would you like to enable Fingerprint Login on this device? Your login details will be stored in Android's secure biometric-protected storage.", "Kana son kunna Fingerprint Login a wannan waya? Za a adana bayanan shiga a amintaccen wurin Android mai kariyar fingerprint."))) {
-        await enableNativeBiometric(e, p);
-      }
-    }
     go("home");
   } catch (_) {
     if (m) m.innerHTML = `<div class="auth-error" role="alert">${esc(b("Fingerprint login was cancelled or could not be completed. Please use your password.", "An soke ko an kasa fingerprint login. Da fatan ka yi amfani da password."))}</div>`;
@@ -912,7 +938,7 @@ async function disableNativeBiometric() {
   if (!confirm(b("Disable Fingerprint Login on this device?", "A kashe Fingerprint Login a wannan waya?"))) return;
   try {
     await window.VTNativeBridge.deleteCredentials();
-    alert(b("Fingerprint Login has been disabled on this device.", "An kashe Fingerprint Login a wannan waya."));
+    S.vtBioSaved = false;
     render();
   } catch (_) {
     alert(b("Could not disable Fingerprint Login. Please try again.", "Ba a iya kashe Fingerprint Login ba. Ka sake gwadawa."));
@@ -1048,7 +1074,9 @@ async function doAuth() {
         ? b("Please confirm your email before logging in. Check your inbox for the confirmation link.", "Ka tabbatar da email ɗinka kafin shiga. Duba akwatin saƙonka domin hanyar tabbatarwa.")
         : badCredentials
       ? b("Incorrect password or PIN. Please check your details and try again.", "Password ko PIN ba daidai ba ne. Da fatan ka duba bayananka ka sake gwadawa.")
-      : (err?.name === "FunctionsFetchError"
+      : (!navigator.onLine || /failed to fetch|network request failed|load failed/i.test(String(err?.message || ""))
+        ? vtNetworkMessage()
+        : err?.name === "FunctionsFetchError"
         ? b("The sign-in service is temporarily unavailable. Please try again shortly.", "Sabis ɗin shiga bai samu a yanzu ba. Da fatan ka sake gwadawa nan ba da jimawa ba.")
         : up ? b("We couldn't create your account. Please check your details and try again.", "Ba a iya ƙirƙirar account ɗinka ba. Duba bayananka ka sake gwadawa.") : b("We couldn't sign you in right now. Please try again.", "Ba a iya shigar da kai yanzu ba. Da fatan ka sake gwadawa."));
     m.innerHTML = `<div class="auth-error" role="alert">${esc(message)}</div>`;
@@ -1073,7 +1101,7 @@ ${up ? FLD("fn2", "user", b("Full name", "Cikakken suna"), "text", "name") + FLD
 ${FLD("em", "mail", up ? "Email" : b("Email or User ID", "Email ko User ID"), "text", up ? "email" : "username")}
 <div class="fld">${ic("lock", "#7b8aa5", 20)}<input class="in" id="pw" type="password" placeholder="Password" autocomplete="${up ? "new-password" : "current-password"}"><button class="eye" type="button" aria-label="Show password" onclick="togglePw()">${ic("eye", "#7b8aa5", 20)}</button></div>
 ${up ? `<label class="chk" style="font-weight:500;font-size:12.5px"><input type="checkbox" id="agree" required>  <span>${b("I agree to the privacy terms (see About → Your privacy).", "Na amince da sharuɗan sirri (duba About → Sirrinka).")}</span></label>` : `<a class="lnk" onclick="forgot()">${b("Forgot password?", "Ka manta password?")}</a>`}
-<button class="btn" onclick="doAuth()">${up ? b("Create account", "Buɗe account") : b("Log in", "Shiga")}</button><div id="amsg"></div>${!up && window.VTNativeBridge?.isNative ? `<div class="or">${b("or", "ko")}</div><button class="btn o" onclick="nativeBioLogin()">${ic("fp", "#1769d6", 22)} ${b("Log in with device fingerprint", "Shiga da fingerprint na waya")}</button>` : ""}${!up && window.PublicKeyCredential ? `<div class="or">${b("or", "ko")}</div><button class="btn o" onclick="pkLogin()">${ic("fp", "#1769d6", 22)} ${b("Sign in with fingerprint / passkey", "Shiga da fingerprint / passkey")}</button>` : ""}
+<button class="btn" onclick="doAuth()">${up ? b("Create account", "Buɗe account") : b("Log in", "Shiga")}</button><div id="amsg"></div>${!up && window.VTNativeBridge?.isNative ? `<div class="or">${b("or", "ko")}</div><button class="btn o" onclick="nativeBioLogin()">${ic("fp", "#1769d6", 22)} ${b("Log in with device fingerprint", "Shiga da fingerprint na waya")}</button>` : ""}${!up && !window.VTNativeBridge?.isNative && window.PublicKeyCredential ? `<div class="or">${b("or", "ko")}</div><button class="btn o" onclick="pkLogin()">${ic("fp", "#1769d6", 22)} ${b("Sign in with fingerprint / passkey", "Shiga da fingerprint / passkey")}</button>` : ""}
 <div class="trust"><div>${ic("shield", "#1b8a3c", 22)}<span>${b("Your identity is protected", "Ana kare asalinka")}</span></div><div>${ic("ok", "#1b8a3c", 22)}<span>${b("Reports are reviewed", "Ana tantance rahotanni")}</span></div><div>${ic("users", "#1b8a3c", 22)}<span>${b("Free for everyone", "Kyauta ga kowa")}</span></div></div></div>
 ${POWERED()}</div>`;
 };
@@ -1714,7 +1742,7 @@ V.profile = function () {
   const info = (i, l, v) => v ? `<div class="row" style="cursor:default">${ic(i, "#1769d6", 22)}<div class="g"><span class="leg">${l}</span><br>${esc(v)}</div></div>` : "";
   return hd("My Profile", { back: "home", right: `<span class="sp"></span>` }) + `<div class="pg">${!PROF ? nt(`<b>${b("Profile not loaded", "Ba a loda profile ba")}</b><br>${esc(PROFERR || "")}<br>${b("Admin options need your profile. Run the profile check SQL in Supabase.", "Zaɓuɓɓukan Admin suna buƙatar profile ɗinka. Gudanar da SQL na dubawa a Supabase.")}`) : ""}<div style="display:flex;gap:12px;align-items:center">${avh(nm, PROF?.avatar_path, 72)}<div><span class="pill i">${esc(PROF?.user_code || "…")}</span><br><b style="font-size:18px">${esc(nm)}</b><br><span class="leg">${b("Member since", "Memba tun")} ${fd(SESS.user.created_at)}</span></div></div>
 <div class="card" style="padding:0 10px;margin-top:12px">${info("mail", "Email", SESS.user.email)}${info("phone", b("Phone", "Waya"), PROF?.phone)}${info("brief", b("Occupation", "Sana’a"), PROF?.occupation)}${info("cal", b("Date of birth", "Ranar haihuwa"), PROF?.date_of_birth ? fd(PROF.date_of_birth) : "")}${info("pin", b("Local Government", "Karamar Hukuma"), LN[PROF?.lga_id])}</div>
-<div class="card" style="padding:0 10px">${R("doc", b("My Reports", "Rahotanninka"), "", "go('my')")}${R("edit", b("Edit Profile", "Gyara Profile"), "", "go('edit')")}${R("bell", b("Notifications", "Sanarwa"), unread ? `<span class="pill i">${unread}</span>` : "", "go('notif')")}${R("help", b("Help & Support", "Taimako"), "", "go('help')")}${R("info", b("About VoteTrack", "Game da VoteTrack"), "", "go('about')")}${isAdmin() ? R("shield", "Admin Dashboard", "", "go('admin')") : R("shield", b("Admin invitation code", "Lambar gayyatar Admin"), "", "go('invite')")}${R("lock", b("Fingerprint / Passkey login", "Shiga da Fingerprint / Passkey"), "", "go('pk')")}${window.VTNativeBridge?.isNative ? `<div class="row" style="cursor:default">${ic("fingerprint", "#1769d6", 24)}<span class="g">${b("Device Fingerprint Login", "Fingerprint na waya")}</span><button class="btn o" style="width:auto;margin:0;padding:7px 10px" onclick="disableNativeBiometric()">${b("Disable", "Kashe")}</button></div>` : ""}<div class="row" style="cursor:default">${ic("moon", "#1769d6", 24)}<span class="g">${b("Dark mode", "Yanayin duhu")}</span><button class="sw ${S.theme == "dark" ? "on" : ""}" aria-label="Dark mode" onclick="setTheme('${S.theme == "dark" ? "light" : "dark"}')"></button></div><div class="row" style="cursor:default">${ic("chat", "#1769d6", 24)}<span class="g">${b("Language", "Harshe")}</span>${LANG()}</div></div>
+<div class="card" style="padding:0 10px">${R("doc", b("My Reports", "Rahotanninka"), "", "go('my')")}${R("edit", b("Edit Profile", "Gyara Profile"), "", "go('edit')")}${R("bell", b("Notifications", "Sanarwa"), unread ? `<span class="pill i">${unread}</span>` : "", "go('notif')")}${R("help", b("Help & Support", "Taimako"), "", "go('help')")}${R("info", b("About VoteTrack", "Game da VoteTrack"), "", "go('about')")}${isAdmin() ? R("shield", "Admin Dashboard", "", "go('admin')") : R("shield", b("Admin invitation code", "Lambar gayyatar Admin"), "", "go('invite')")}${R("lock", b("Fingerprint / Passkey login", "Shiga da Fingerprint / Passkey"), "", "go('pk')")}<div class="row" style="cursor:default">${ic("moon", "#1769d6", 24)}<span class="g">${b("Dark mode", "Yanayin duhu")}</span><button class="sw ${S.theme == "dark" ? "on" : ""}" aria-label="Dark mode" onclick="setTheme('${S.theme == "dark" ? "light" : "dark"}')"></button></div><div class="row" style="cursor:default">${ic("chat", "#1769d6", 24)}<span class="g">${b("Language", "Harshe")}</span>${LANG()}</div></div>
 
 <button class="btn r" onclick="doLogout()">${ic("out", "#fff")} ${b("Logout", "Fita")}</button></div>` + nav();
 };
@@ -2582,6 +2610,16 @@ async function pkLogin() {
   } catch (e) { m.innerHTML = nt(esc(pkErr(e))); pkPrefetch("login-options").catch(() => {}) }
 }
 V.pk = function () {
+  if (window.VTNativeBridge?.isNative) {
+    if (typeof S.vtBioSaved !== "boolean") window.VTNativeBridge.hasCredentials().then(v => { S.vtBioSaved = !!v; if (S.scr === "pk") render(); }).catch(() => { S.vtBioSaved = false; });
+    const saved = S.vtBioSaved === true;
+    return hd("Fingerprint / Passkey", { back: "profile" }) + `<div class="pg">
+      <div class="card">${b("Enable fingerprint login for this Android device. Your fingerprint stays on your phone; VoteTrack stores your sign-in details in Android’s secure biometric-protected storage.", "Kunna shiga da fingerprint a wannan wayar Android. Fingerprint ɗinka yana nan a wayarka; VoteTrack zai adana bayanan shiga a amintaccen wurin Android mai kariyar fingerprint.")}</div>
+      <div id="vtBioStatus" class="card">${saved ? okb(b("Fingerprint Login is enabled on this device.", "An kunna Fingerprint Login a wannan waya.")) : b("Fingerprint Login is not enabled yet.", "Ba a kunna Fingerprint Login ba tukuna.")}</div>
+      ${saved ? `<button class="btn r" onclick="disableNativeBiometric()">${b("Disable Fingerprint Login", "Kashe Fingerprint Login")}</button>` : `<div class="card"><b>${b("Confirm your login details to enable fingerprint", "Tabbatar da bayanan shigarka domin kunna fingerprint")}</b><div class="fld">${ic("user", "#7b8aa5", 20)}<input class="in" id="vtBioUser" type="text" placeholder="${b("Email or User ID", "Email ko User ID")}" autocomplete="username"></div><div class="fld">${ic("lock", "#7b8aa5", 20)}<input class="in" id="vtBioPass" type="password" placeholder="Password" autocomplete="current-password"></div><button class="btn" onclick="enableNativeBiometricFromScreen()">${ic("fp", "#fff", 22)} ${b("Enable Fingerprint Login", "Kunna Fingerprint Login")}</button><div id="pkmsg"></div></div>`}
+      <div class="leg">${b("You can still log in with your password at any time.", "Za ka iya ci gaba da shiga da password a kowane lokaci.")}</div>
+    </div>` + nav();
+  }
   if (PKOK() && !IFR()) pkPrefetch("reg-options").catch(() => {});
   const d = need("pk", async () => (await q(sb.from("passkeys").select("id,device_name,created_at,last_used_at").order("created_at"))).data, "pk");
   return hd("Fingerprint / Passkey", { back: "profile" }) + `<div class="pg"><div class="card">${b("Use your phone’s fingerprint, face or screen lock to log in without typing a password. Your fingerprint never leaves your phone.", "Yi amfani da fingerprint, fuska ko makullin wayarka don shiga ba tare da rubuta password ba. Fingerprint ɗinka ba ya taɓa barin wayarka.")}</div>${!PKOK() ? nt(b("This browser does not support passkeys.", "Wannan browser ba ya goyon bayan passkey.")) : ""}
@@ -2589,6 +2627,26 @@ V.pk = function () {
 ${(d.data || []).length ? `<div class="card" style="padding:0 10px">${d.data.map(x => `<div class="row" style="cursor:default">${ic("fp", "#1769d6", 24)}<div class="g">${esc(x.device_name || "Device")}<br><span class="leg">${b("Added", "An ƙara")} ${fdt(x.created_at)}${x.last_used_at ? " · " + b("last used", "an yi amfani") + " " + fdt(x.last_used_at) : ""}</span></div><button class="ib" aria-label="Remove" onclick="pkDelete('${x.id}')">✕</button></div>`).join("")}</div>` : (d.ok && !d.err ? empty(b("No passkeys yet.", "Babu passkey tukuna.")) : "")}
 </div>` + nav();
 };
+async function enableNativeBiometricFromScreen() {
+  const m = $("pkmsg"), identifier = $("vtBioUser")?.value.trim(), password = $("vtBioPass")?.value;
+  if (!identifier || !password) { if (m) m.innerHTML = nt(b("Enter your Email or User ID and password first.", "Da farko saka Email ko User ID da password.")); return; }
+  if (password.length < 6) { if (m) m.innerHTML = nt(b("Please check your password.", "Da fatan ka duba password ɗinka.")); return; }
+  if (m) m.innerHTML = `<div class="empty"><span class="spin dark"></span></div>`;
+  const available = await nativeBioAvailable();
+  if (!available) { if (m) m.innerHTML = nt(b("Fingerprint or device screen lock is not available. Set it up in Android Settings first.", "Ba a samu fingerprint ko screen lock ba. Ka fara saita shi a Android Settings.")); return; }
+  const verified = await verifyCredentialsForBiometric(identifier, password);
+  if (!verified) { if (m) m.innerHTML = nt(b("Those login details could not be verified. Please check them and try again.", "Ba a iya tabbatar da bayanan shiga ba. Ka duba su ka sake gwadawa.")); return; }
+  try { await window.VTNativeBridge.saveCredentials(identifier, password); S.vtBioSaved = true; render(); }
+  catch (_) { if (m) m.innerHTML = nt(b("Fingerprint setup was cancelled or could not be completed. Password login is still available.", "An soke ko an kasa kammala saitin fingerprint. Password login yana nan.")); }
+}
+async function verifyCredentialsForBiometric(identifier, password) {
+  try {
+    if (identifier.includes("@")) { const { error } = await sb.auth.signInWithPassword({ email: identifier, password }); if (error) return false; }
+    else { const { data, error } = await sb.functions.invoke("clever-processor", { body: { identifier, password } }); if (error || !data?.session) return false; const { error: se } = await sb.auth.setSession(data.session); if (se) return false; }
+    SESS = (await sb.auth.getSession()).data.session; await loadProfile(); return true;
+  } catch (_) { return false; }
+}
+
 async function pkDelete(id) { if (!confirm(b("Remove this passkey?", "Cire wannan passkey?"))) return; try { await q(sb.from("passkeys").delete().eq("id", id)); inval("pk"); render() } catch (e) { alert(e.message) } }
 
 /* ---------- News (Main Admin / Content Admin) ---------- */
@@ -2686,75 +2744,22 @@ render();
 })();
 setInterval(() => { if (PEND.length && navigator.onLine && SESS) flushQ() }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && PEND.length && navigator.onLine) reauth().then(flushQ) });
-if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => { }));
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => { }));
 { const sp = document.createElement("div"); sp.id = "splash"; sp.innerHTML = `<div>${LOGO(96)}<h1>VoteTrack For Sufi</h1><p>${b("Your Voice. Your Location. Your Report.", "Muryarka. Wurinka. Rahotonka.")}</p></div>`; document.body.appendChild(sp); setTimeout(() => sp.remove(), 1600) }
 
 </script>
 <script>
-/* VoteTrack Android/WebView polish: pull-to-refresh on Home only. */
-(() => {
-  let startY = 0, pulling = false, refreshing = false;
-  const threshold = 76;
-  function indicator() {
-    let el = document.getElementById("vt-pull-indicator");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "vt-pull-indicator";
-      el.innerHTML = '<span class="spin"></span><span>Refreshing VoteTrack…</span>';
-      document.body.appendChild(el);
-    }
-    return el;
-  }
-  async function refreshHome() {
-    if (refreshing) return;
-    refreshing = true;
-    const el = indicator();
-    el.classList.add("show");
-    if (!navigator.onLine) {
-      const label = el.querySelector("span:last-child");
-      if (label) label.textContent = "Offline — showing saved content";
-      setTimeout(() => el.classList.remove("show"), 1500);
-      refreshing = false;
-      return;
-    }
-    try {
-      if (typeof inval === "function") inval("home", "home_news", "ann", "eng", "nbadge");
-      ["home","home_news","ann","eng","nbadge"].forEach(k => {
-        try { localStorage.removeItem("vt_c_" + k); } catch (_) {}
-      });
-      if (typeof render === "function" && S?.scr === "home") render();
-      if (typeof reauth === "function") await reauth();
-      if (typeof flushQ === "function" && PEND?.length) await flushQ();
-      if (typeof refreshBadge === "function") await refreshBadge();
-    } catch (_) {}
-    setTimeout(() => {
-      el.classList.remove("show");
-      const label = el.querySelector("span:last-child");
-      if (label) label.textContent = "Refreshing VoteTrack…";
-      refreshing = false;
-    }, 1100);
-  }
-  document.addEventListener("touchstart", e => {
-    if (S?.scr !== "home" || VT_ACTIVE_OVERLAY || refreshing || window.scrollY > 2) return;
-    if (e.touches.length !== 1) return;
-    const t = e.target;
-    if (t && t.closest && t.closest("button,input,textarea,select,a,nav")) return;
-    startY = e.touches[0].clientY;
-    pulling = true;
-  }, {passive:true});
-  document.addEventListener("touchend", e => {
-    if (!pulling) return;
-    pulling = false;
-    const endY = e.changedTouches?.[0]?.clientY || startY;
-    if (endY - startY >= threshold && window.scrollY <= 2 && S?.scr === "home") refreshHome();
-  }, {passive:true});
-  document.addEventListener("touchcancel", () => { pulling = false; }, {passive:true});
-  window.VTAndroidBack = () => {
-    if (VT_ACTIVE_OVERLAY || history.state?.vtOverlay) { history.back(); return; }
-    if (history.state?.vtApp && history.state?.vtScreen && history.state.vtScreen !== "home") { history.back(); return; }
-    if (S?.scr && S.scr !== "home") { go("home"); return; }
-    return false;
-  };
+/* Android pull-to-refresh on every app screen, plus safe periodic refresh. */
+(function(){
+  let startY=0, pulling=false;
+  const threshold=76;
+  function indicator(){let el=document.getElementById('vt-pull-indicator');if(!el){el=document.createElement('div');el.id='vt-pull-indicator';el.innerHTML='<span class="spin"></span><span>Refreshing VoteTrack…</span>';document.body.appendChild(el);}return el;}
+  async function refreshAll(){if(VT_REFRESHING)return;VT_REFRESHING=true;const el=indicator();el.classList.add('show');const label=el.querySelector('span:last-child');if(VT_OFFLINE || !navigator.onLine && VT_NATIVE_ONLINE !== true){if(label)label.textContent='Offline — saved content is shown';setTimeout(()=>{el.classList.remove('show');VT_REFRESHING=false;},1500);return;}if(label)label.textContent='Refreshing VoteTrack…';try{await refreshCurrentScreen();}catch(_){}setTimeout(()=>{el.classList.remove('show');VT_REFRESHING=false;},1000);}
+  document.addEventListener('touchstart',e=>{if(VT_ACTIVE_OVERLAY||VT_REFRESHING||e.touches.length!==1)return;const t=e.target;if(t?.closest?.('button,input,textarea,select,a,nav'))return;const sc=document.scrollingElement;const top=Math.max(window.scrollY||0,sc?.scrollTop||0);if(top>2)return;startY=e.touches[0].clientY;pulling=true;},{passive:true});
+  document.addEventListener('touchend',e=>{if(!pulling)return;pulling=false;const endY=e.changedTouches?.[0]?.clientY||startY;if(endY-startY>=threshold)refreshAll();},{passive:true});
+  document.addEventListener('touchcancel',()=>{pulling=false;},{passive:true});
+  setInterval(()=>{if(!document.hidden&&!VT_OFFLINE&&!VT_REFRESHING)refreshCurrentScreen();},60000);
+  window.VTAndroidBack=()=>{if(VT_ACTIVE_OVERLAY||history.state?.vtOverlay){history.back();return;}if(history.state?.vtApp&&history.state?.vtScreen&&history.state.vtScreen!=='home'){history.back();return;}if(S?.scr&&S.scr!=='home'){go('home');return;}return false;};
 })();
 </script>
 <script>
@@ -2781,7 +2786,7 @@ body.capacitor-native nav{max-width:464px}
 .news-mark{width:34px;height:34px;flex-basis:34px;border-radius:11px;background:linear-gradient(145deg,#f5f9ff,#dceaff);border:1px solid #c5d9f5;box-shadow:0 3px 8px rgba(11,42,91,.12)}
 .news-mark svg{width:21px;height:21px}
 .news-thumb-icon{background:linear-gradient(145deg,#f5f9ff,#dceaff);border:1px solid #c5d9f5;border-radius:12px;box-shadow:0 3px 8px rgba(11,42,91,.10)}
-#vt-pull-indicator{position:fixed;z-index:10001;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%) translateY(-70px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:24px;background:#0b2a5b;color:#fff;font:600 12px system-ui;box-shadow:0 5px 18px #0b2a5b44;transition:transform .18s,opacity .18s}
+#vt-pull-indicator{position:fixed;z-index:10051;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%) translateY(-70px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:24px;background:#0b2a5b;color:#fff;font:600 12px system-ui;box-shadow:0 5px 18px #0b2a5b44;transition:transform .18s,opacity .18s}
 #vt-pull-indicator.show{transform:translateX(-50%) translateY(0);opacity:1}
 #vt-pull-indicator .spin{width:14px;height:14px}
 
