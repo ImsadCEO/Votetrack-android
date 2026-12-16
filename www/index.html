@@ -998,7 +998,7 @@ async function nativeBioLogin() {
       const { error } = await sb.auth.signInWithPassword({ email: identifier, password });
       if (error) throw error;
     } else {
-      const { data, error } = await sb.functions.invoke("clever-processor", {
+      const { data, error } = await sb.functions.invoke("smooth-worker", {
         body: { identifier, password }
       });
       if (error) throw error;
@@ -1137,7 +1137,7 @@ async function doAuth() {
         if (!data?.session || !data?.user) throw new Error("Authentication did not return a valid session.");
         SESS = data.session;
       } else {
-        const { data, error } = await sb.functions.invoke("clever-processor", {
+        const { data, error } = await sb.functions.invoke("smooth-worker", {
           body: { identifier: e, password: p }
         });
         if (error) throw error;
@@ -2761,7 +2761,7 @@ async function verifyCredentialsForBiometric(identifier, password, expectedUserI
       if (error) return false;
       verifiedUserId = data?.user?.id;
     } else {
-      const { data, error } = await sb.functions.invoke("clever-processor", { body: { identifier, password } });
+      const { data, error } = await sb.functions.invoke("smooth-worker", { body: { identifier, password } });
       if (error || !data?.session) return false;
       verifiedUserId = data.session.user?.id;
       const { error: se } = await sb.auth.setSession(data.session);
