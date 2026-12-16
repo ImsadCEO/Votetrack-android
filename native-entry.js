@@ -1,6 +1,7 @@
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
+import { Network } from '@capacitor/network';
 import { NativeBiometric } from '@capgo/capacitor-native-biometric';
 
 const BIO_SERVER = 'votetrackforsufi.com';
@@ -48,6 +49,12 @@ const NativeBridge = {
   }
 };
 window.VTNativeBridge = NativeBridge;
+if (Capacitor.isNativePlatform()) {
+  Network.getStatus().then(status => window.VTSetOnlineStatus?.(!!status.connected)).catch(() => {});
+  Network.addListener('networkStatusChange', status => {
+    window.VTSetOnlineStatus?.(!!status.connected);
+  });
+}
 
 if (Capacitor.isNativePlatform()) {
   document.body.classList.add('capacitor-native');
