@@ -788,7 +788,7 @@ function offb() {
   VT_OFFLINE = VT_NATIVE_ONLINE === null ? !navigator.onLine : !VT_NATIVE_ONLINE;
   let e = $("offb");
   if (!e) { e = document.createElement("div"); e.id = "offb"; e.className = "offb"; document.body.appendChild(e); }
-  e.textContent = b("No internet connection. Some content may be unavailable; reports are saved on your phone.", "Babu haɗin intanet. Wasu bayanai ba za su samu ba; ana ajiye rahotanni a wayarka.");
+  e.textContent = b("You are offline. Reports are saved on your phone.", "Ba ka da haɗin intanet. An ajiye rahotanni a wayarka.");
   e.style.display = VT_OFFLINE ? "block" : "none";
   e.setAttribute("role", "status");
 }
