@@ -7,6 +7,7 @@ import { NativeBiometric } from '@capgo/capacitor-native-biometric';
 const BIO_SERVER = 'votetrackforsufi.com';
 const NativeBridge = {
   isNative: Capacitor.isNativePlatform(),
+  exitApp() { if (Capacitor.isNativePlatform()) App.exitApp(); },
   async share(payload = {}) {
     if (!Capacitor.isNativePlatform()) throw new Error('Native share is only available in the Android app.');
     return Share.share({
@@ -35,13 +36,21 @@ const NativeBridge = {
       password,
       accessControl: 1,
       authValidityDuration: 0,
-      title: 'VoteTrack For Sufi',
-      negativeButtonText: 'Cancel'
+      title: 'Verifying fingerprint',
+      subtitle: 'Scan your fingerprint',
+      description: 'Verify your identity to enable fingerprint login.',
+      negativeButtonText: 'Verify by Password'
     });
   },
   async getCredentials() {
     if (!Capacitor.isNativePlatform()) throw new Error('Native biometric storage is unavailable.');
-    return NativeBiometric.getSecureCredentials({ server: BIO_SERVER });
+    return NativeBiometric.getSecureCredentials({
+      server: BIO_SERVER,
+      title: 'Verifying fingerprint',
+      subtitle: 'Scan your fingerprint',
+      description: 'Scan your fingerprint to sign in to VoteTrack For Sufi.',
+      negativeButtonText: 'Verify by Password'
+    });
   },
   async deleteCredentials() {
     if (!Capacitor.isNativePlatform()) return;
