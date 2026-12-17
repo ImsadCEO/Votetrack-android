@@ -39,7 +39,7 @@ const NativeBridge = {
       title: 'Verifying fingerprint',
       subtitle: 'Scan your fingerprint',
       description: 'Verify your identity to enable fingerprint login.',
-      negativeButtonText: 'Verify by Password'
+      negativeButtonText: 'Use password'
     });
   },
   async getCredentials() {
@@ -49,7 +49,8 @@ const NativeBridge = {
       title: 'Verifying fingerprint',
       subtitle: 'Scan your fingerprint',
       description: 'Scan your fingerprint to sign in to VoteTrack For Sufi.',
-      negativeButtonText: 'Verify by Password'
+      negativeButtonText: 'Use password',
+      maxAttempts: 3
     });
   },
   async deleteCredentials() {
