@@ -1,29 +1,24 @@
-# VoteTrack For Sufi — Android APK project
+# VoteTrack For Sufi — Android refinements v11
 
-This project builds the Android APK only. The live website is not changed by this ZIP.
+This package updates the Android app only. The live website source at the repository root (`index.html`) is unchanged. The Android WebView loads `www/index.html`.
 
-## GitHub repository layout
-Upload/replace these project files and folders at the repository root:
-- `www/index.html`
-- `native-entry.js`
-- `package.json`
-- `capacitor.config.json`
-- `.github/workflows/build-apk.yml`
-- `android-res/`
-- `app-icon-source/`
+## What changed
+- Automatic refresh behavior is retained: map data refreshes periodically, notification counts refresh periodically, pending offline reports retry, pull-to-refresh remains available, and network reconnection refreshes the active screen.
+- Form drafts now survive screen navigation and automatic/background refresh across Login, Sign up, Reports, and other forms. Passwords and selected files are intentionally not stored in the draft cache.
+- LGA, Ward, and Polling Unit selectors rebuild in dependency order and restore valid selections.
+- Native report/news sharing now treats cancellation as normal and falls back to copying the share text if Android's share activity fails, avoiding the misleading “Unable to share…” alert.
+- Fingerprint errors are mapped using the returned error text/code names rather than assuming Android numeric codes have one meaning. A failed fingerprint/password verification does not automatically delete the saved biometric credentials; account mismatch protection remains in place.
+- Reduced unnecessary DOM work by slightly coalescing data-driven renders and applying lazy image loading only where it is not already set.
+- The existing VoteTrack launcher icon assets and adaptive icon resources are retained and the Codemagic workflow checks the generated APK's launcher icon metadata.
+- Existing `smooth-worker` User ID login and `swift-endpoint` passkey function names are preserved.
 
-The root `index.html` is included as the unchanged source copy; the Android build uses `www/index.html`.
+## Codemagic
+- Branch: `main`
+- Workflow name: `votetrack-android`
+- Configuration file: `codemagic.yaml`
+- Artifact: `android/app/build/outputs/apk/debug/app-debug.apk`
 
-## Build
-GitHub Actions runs on push to `main` or manually through Actions → Build VoteTrack Android APK → Run workflow.
+Place the contents of this folder at the root of the Android GitHub repository so `codemagic.yaml`, `package.json`, `native-entry.js`, and `www/` are at the repository root.
 
-## Native features included in this project
-- Capacitor 8 runtime.
-- Android native Share Sheet for news and public reports.
-- Native biometric credential vault using Android biometric-protected storage. Credentials are not placed in localStorage.
-- Native network monitoring, offline status banner, friendly offline errors, and user-triggered pull-to-refresh on every screen. Automatic full-screen refresh is disabled to avoid interrupting the current page.
-- The existing web passkey code is retained for browser use; Android uses the native fingerprint flow inside the existing “Fingerprint / Passkey login” profile entry.
-- Official Android launcher icon resources are applied and checked during the build. The app uses a double-back-to-exit behavior from the home screen.
-
-## Important
-The APK must be built and installed on a real Android device to verify the biometric prompt and share sheet. This package has not been device-tested here. To enable or disable Android Fingerprint Login, open Profile → Fingerprint / Passkey login. The live website source at the repository root remains unchanged; Android builds from `www/index.html`.
+## Verification
+JavaScript syntax, ZIP integrity, launcher icon resources, and adaptive icon XML are checked in the package. A successful cloud build and installation on the Samsung device are still required to confirm the final launcher appearance, performance, Android share sheet, and fingerprint prompt on that device. Android draws the biometric prompt; VoteTrack displays the appropriate app feedback after the operating system returns a result.
