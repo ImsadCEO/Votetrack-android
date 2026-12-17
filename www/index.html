@@ -97,8 +97,8 @@ select,textarea{padding:8px}
 .hd{box-shadow:0 2px 8px #0b2a5b40}
 nav{box-shadow:0 -2px 10px #0b2a5b14}nav .on{position:relative}nav .on:before{content:"";position:absolute;top:-1px;left:50%;margin-left:-14px;width:28px;height:3px;border-radius:0 0 3px 3px;background:var(--blue)}
 @media(min-width:500px){body{background:linear-gradient(160deg,#0b2a5b,#1b8a3c)}#app{max-width:430px;box-shadow:0 0 40px #0006}nav{max-width:430px}}
-#app>*:not(nav){animation:fi .22s ease-out}@keyframes fi{from{opacity:0}to{opacity:1}}
-#splash{position:fixed;inset:0;z-index:99;background:linear-gradient(#0b2a5b,#0a1d40 70%,#1b8a3c);display:grid;place-items:center;text-align:center;color:#fff;animation:sp 1.5s ease forwards}@keyframes sp{0%,70%{opacity:1}100%{opacity:0;visibility:hidden}}
+#app>*:not(nav){animation:fi .22s ease-out}@keyframes fi{from{opacity:0}to{opacity:1}}.capacitor-native #app>*:not(nav){animation:none}
+#splash{position:fixed;inset:0;z-index:99;background:linear-gradient(#0b2a5b,#0a1d40 70%,#1b8a3c);display:grid;place-items:center;text-align:center;color:#fff;animation:sp .55s ease forwards}@keyframes sp{0%,55%{opacity:1}100%{opacity:0;visibility:hidden}}
 #splash h1{margin:10px 0 2px;font-size:26px}#splash p{margin:0;font-size:12px;opacity:.85;font-style:italic}
 @media(prefers-reduced-motion:reduce){#app>*:not(nav){animation:none}#splash{animation-duration:.4s}}
 
@@ -648,7 +648,7 @@ async function fnCall(name, body) {
   return data;
 }
 const CACHEABLE = /^(home|ann|mon|comm|cands|map|heat|lgamap|eng|items|media|rep|upd)/;
-let _rt = null; const renderSoon = () => { clearTimeout(_rt); _rt = setTimeout(render, 25) };
+let _rt = null; const renderSoon = () => { clearTimeout(_rt); _rt = setTimeout(render, 70) };
 function need(k, fn, scr, cb) {
   const d = D[k] || (D[k] = {}); if (d.started) return d; d.started = true; d.busy = true;
   const cached = CACHEABLE.test(k);
@@ -692,6 +692,7 @@ try {
   VT_HISTORY_READY = true;
 } catch (_) {}
 const go = (s, o) => {
+  captureFormDraft(S.scr);
   S.scr = String(s || "home");
   Object.assign(S, o || {});
   saveCurrentScreen();
@@ -704,6 +705,7 @@ function vtPushOverlay(name) {
   try { history.pushState({ ...(history.state || {}), vtApp: true, vtScreen: S.scr, vtOverlay: name }, "", location.href); } catch (_) {}
 }
 addEventListener("popstate", ev => {
+  captureFormDraft(S.scr);
   VT_HISTORY_POPPING = true;
   if (VT_ACTIVE_OVERLAY) {
     const active = VT_ACTIVE_OVERLAY;
@@ -801,8 +803,57 @@ window.VTSetOnlineStatus = connected => {
 document.addEventListener("input", e => { const t = e.target; if (t && t.tagName == "TEXTAREA") { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 420) + "px" } });
 let READY = false;
 function screen() { if (!SESS && !["login", "reset"].includes(S.scr)) S.scr = "login"; if (SESS && S.scr == "login") S.scr = "home"; return (V[S.scr] || V.home)() }
-function patchAppDOM(root, html) {
+let VT_LAST_RENDER_SCREEN = null;
+// Keep non-sensitive form drafts while moving between screens and during automatic refresh.
+// Passwords and selected files are deliberately never persisted.
+const VT_FORM_DRAFTS = Object.create(null);
+function vtDraftKey(screen = S.scr) { return String(screen) + (screen === "login" ? ":" + (S.am || "in") : ""); }
+function captureFormDraft(screen = S.scr) {
+  const root = $("app"); if (!root || !screen) return;
+  const values = {};
+  root.querySelectorAll('input[id],textarea[id],select[id]').forEach(el => {
+    if (!el.id || el.type === "file" || el.type === "password") return;
+    values[el.id] = { tag: el.tagName, type: el.type || "", value: el.value, checked: !!el.checked };
+  });
+  const key = vtDraftKey(screen); VT_FORM_DRAFTS[key] = values;
+  try { sessionStorage.setItem("vt_form_" + key, JSON.stringify(values)); } catch (_) {}
+}
+function restoreFormDraft(screen = S.scr) {
+  const key = vtDraftKey(screen); let values = VT_FORM_DRAFTS[key];
+  if (!values) { try { values = JSON.parse(sessionStorage.getItem("vt_form_" + key) || "null"); } catch (_) {} }
+  if (!values) return;
+  // Rebuild dependent report selectors in order before restoring their selected values.
+  if (screen === "submit" && values.l?.value) {
+    const l = $("l"); if (l) { l.value = values.l.value; fillW(); }
+    const w = $("w"); if (w && values.w?.value) { w.value = values.w.value; fillP(); }
+  }
+  Object.entries(values).forEach(([id, saved]) => {
+    const el = $(id); if (!el || el.tagName !== saved.tag || el.type === "file" || el.type === "password") return;
+    try {
+      if (el.type === "checkbox" || el.type === "radio") el.checked = !!saved.checked;
+      else el.value = saved.value;
+    } catch (_) {}
+  });
+}
+let VT_DRAFT_TIMER = null;
+function queueFormDraftSave() { clearTimeout(VT_DRAFT_TIMER); VT_DRAFT_TIMER = setTimeout(() => captureFormDraft(), 220); }
+document.addEventListener("input", e => { if (e.target?.matches?.('input[id],textarea[id],select[id]')) queueFormDraftSave(); }, true);
+document.addEventListener("change", e => { if (e.target?.matches?.('input[id],textarea[id],select[id]')) queueFormDraftSave(); }, true);
+addEventListener("pagehide", () => { clearTimeout(VT_DRAFT_TIMER); captureFormDraft(); });
+function patchAppDOM(root, html, preserveFormState = false) {
   if (!root) return;
+  const savedControls = new Map();
+  if (preserveFormState) {
+    root.querySelectorAll('input[id],textarea[id],select[id]').forEach(el => {
+      if (!el.id || el.type === 'file') return;
+      savedControls.set(el.id, {
+        tag: el.tagName,
+        value: el.value,
+        checked: !!el.checked,
+        optionsHTML: el.tagName === 'SELECT' ? el.innerHTML : null
+      });
+    });
+  }
   const template = document.createElement("template");
   template.innerHTML = html;
   const virtual = document.createElement(root.tagName);
@@ -854,6 +905,22 @@ function patchAppDOM(root, html) {
     return oldNode;
   };
   sync(root, virtual);
+  // Preserve entered form values and dependent select options across background
+  // refreshes or data updates while the user remains on the same screen.
+  savedControls.forEach((saved, id) => {
+    const el = document.getElementById(id);
+    if (!el || el.tagName !== saved.tag) return;
+    try {
+      if (el.tagName === 'SELECT') {
+        if (saved.optionsHTML !== null && el.innerHTML !== saved.optionsHTML) el.innerHTML = saved.optionsHTML;
+        el.value = saved.value;
+      } else if (el.type === 'checkbox' || el.type === 'radio') {
+        el.checked = saved.checked;
+      } else if (el.type !== 'file') {
+        el.value = saved.value;
+      }
+    } catch (_) {}
+  });
   if (activeId) {
     const restored = document.getElementById(activeId);
     if (restored && restored !== document.activeElement) {
@@ -862,6 +929,7 @@ function patchAppDOM(root, html) {
   }
 }
 function render() {
+  if (VT_LAST_RENDER_SCREEN === S.scr) captureFormDraft(S.scr);
   saveCurrentScreen();
   if (VT_HISTORY_READY && !VT_HISTORY_POPPING) {
     const current = history.state;
@@ -871,13 +939,13 @@ function render() {
   }
   if (MAPO) { try { MAPO.remove() } catch (e) { } MAPO = null }
   const appHTML = !sb ? `<div class="pg" style="text-align:center;padding-top:40px">${LOGO(72)}<h2>VoteTrack For Sufi</h2>${nt("Supabase is not connected. Paste your Project URL and anon key at the top of the script (look for PASTE_), then reload.")}</div>` : !READY ? `<div class="empty" style="padding-top:38vh"><span class="spin dark"></span></div>` : screen();
-  patchAppDOM($("app"), appHTML);
+  const preserveFormState = VT_LAST_RENDER_SCREEN === S.scr;
+  patchAppDOM($("app"), appHTML, preserveFormState);
+  restoreFormDraft(S.scr);
+  VT_LAST_RENDER_SCREEN = S.scr;
   document.documentElement.lang = S.lang; offb();
   // Defer off-screen image work so long feeds and admin lists stay responsive.
-  document.querySelectorAll('#app img').forEach(img => {
-    if (!img.hasAttribute('loading')) img.loading = 'lazy';
-    if (!img.hasAttribute('decoding')) img.decoding = 'async';
-  });
+  $("app").querySelectorAll('img:not([loading])').forEach(img => { img.loading = 'lazy'; img.decoding = 'async'; });
   if (S.scr == "map" && sb) ensureLeaflet().then(() => { if (S.scr == "map") initMap() }).catch(() => { const el = $("map"); if (el) el.innerHTML = `<div class="empty">${b("The map could not load. Check your internet.", "Ba a iya loda taswira ba. Duba intanet.")}</div>` });
 }
 
@@ -905,21 +973,20 @@ function buildLocs(rows) {
 }
 async function loadLocs() {
   let rows = [], ts = 0; try { rows = JSON.parse(localStorage.getItem("vt_locs_v2") || "[]"); ts = +localStorage.getItem("vt_locs_t2") || 0 } catch (e) { }
-  const again = () => { if (["submit", "comm", "edit", "updates", "aq"].includes(S.scr) && !document.querySelector("textarea")?.value) renderSoon() };
-  if (rows.length) { buildLocs(rows); again() }
+  if (rows.length) buildLocs(rows);
   if (sb && navigator.onLine && (!rows.length || Date.now() - ts > 864e5)) {
     try {
       const sel = () => sb.from("locations").select("id,type,name,parent_id,inec_code", { count: "exact" }).order("id");
       const first = await sel().range(0, 999); if (first.error) throw first.error;
       let all = first.data; const pages = Math.ceil((first.count || all.length) / 1000);
       if (pages > 1) { const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => sel().range((i + 1) * 1000, (i + 1) * 1000 + 999))); rest.forEach(r => { if (r.error) throw r.error; all = all.concat(r.data) }) }
-      if (all.length) { try { localStorage.setItem("vt_locs_v2", JSON.stringify(all)); localStorage.setItem("vt_locs_t2", String(Date.now())) } catch (e) { } buildLocs(all); again() }
+      if (all.length) { try { localStorage.setItem("vt_locs_v2", JSON.stringify(all)); localStorage.setItem("vt_locs_t2", String(Date.now())) } catch (e) { } buildLocs(all) }
     } catch (e) { }
   }
 }
 const lgaOpts = sel => `<option value="">${b("Select LGA", "Zaɓi LGA")}</option>` + LOC.lgas.map(x => `<option value="${x.id}" ${x.id == sel ? "selected" : ""}>${esc(x.name)}</option>`).join("");
-function fillW() { const l = $("l").value, a = LOC.wards[l] || []; $("w").innerHTML = `<option value="">${b("Select Ward", "Zaɓi Ward")}</option>` + a.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("") + (l ? `<option value="none">${b("Not listed", "Ba a jera ba")}</option>` : ""); fillP() }
-function fillP() { const w = $("w").value, a = LOC.pus[w] || []; $("p").innerHTML = `<option value="">${b("Select Polling Unit", "Zaɓi Rumfar Zaɓe")}</option>` + a.map(x => `<option value="${x.id}">${esc(x.name)} · ${esc(String(x.inec_code || "").slice(-3))}</option>`).join("") + (w ? `<option value="none">${b("Not listed", "Ba a jera ba")}</option>` : "") }
+function fillW() { const l = $("l")?.value || "", w = $("w"), old = w?.value || "", a = LOC.wards[l] || []; if (!w) return; w.innerHTML = `<option value="">${b("Select Ward", "Zaɓi Ward")}</option>` + a.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("") + (l ? `<option value="none">${b("Not listed", "Ba a jera ba")}</option>` : ""); if (a.some(x => String(x.id) === old) || old === "none") w.value = old; fillP() }
+function fillP() { const w = $("w")?.value || "", p = $("p"), old = p?.value || "", a = LOC.pus[w] || []; if (!p) return; p.innerHTML = `<option value="">${b("Select Polling Unit", "Zaɓi Rumfar Zaɓe")}</option>` + a.map(x => `<option value="${x.id}">${esc(x.name)} · ${esc(String(x.inec_code || "").slice(-3))}</option>`).join("") + (w ? `<option value="none">${b("Not listed", "Ba a jera ba")}</option>` : ""); if (a.some(x => String(x.id) === old) || old === "none") p.value = old }
 
 /* ---------- auth ---------- */
 let PROFERR = null;
@@ -994,7 +1061,19 @@ async function nativeBioLogin() {
   try {
     const hasSaved = await window.VTNativeBridge.hasCredentials();
     if (!hasSaved) {
-      if (m) m.innerHTML = nt(b("First open Profile → Fingerprint / Passkey login and enable Fingerprint Login.", "Da farko buɗe Profile → Fingerprint / Passkey login sannan ka kunna Fingerprint Login."));
+      try { localStorage.removeItem("vt_bio_user_id"); } catch (_) {}
+      S.vtBioSaved = false;
+      if (m) m.innerHTML = nt(b("Fingerprint Login is not enabled. Sign in with your password and enable it from Profile.", "Ba a kunna Fingerprint Login ba. Shiga da password sannan ka kunna shi daga Profile."));
+      return;
+    }
+    // A device credential must have a matching account marker. If the marker
+    // was lost or belongs to another account, never sign in using stale data.
+    let expectedBiometricUser = null;
+    try { expectedBiometricUser = localStorage.getItem("vt_bio_user_id"); } catch (_) {}
+    if (!expectedBiometricUser) {
+      await window.VTNativeBridge.deleteCredentials();
+      S.vtBioSaved = false;
+      if (m) m.innerHTML = nt(b("For your security, fingerprint login needs to be enabled again. Sign in with your password first.", "Domin tsaro, sai an sake kunna fingerprint login. Da farko shiga da password."));
       return;
     }
     const saved = await window.VTNativeBridge.getCredentials();
@@ -1018,15 +1097,40 @@ async function nativeBioLogin() {
     }
     SESS = (await sb.auth.getSession()).data.session;
     if (!SESS?.user?.id) throw new Error("No authenticated session was returned.");
+    if (SESS.user.id !== expectedBiometricUser) {
+      try { await sb.auth.signOut({ scope: "local" }); } catch (_) {}
+      SESS = null;
+      try { await window.VTNativeBridge.deleteCredentials(); } catch (_) {}
+      try { localStorage.removeItem("vt_bio_user_id"); } catch (_) {}
+      S.vtBioSaved = false;
+      throw new Error("Saved fingerprint account did not match this device account. Please sign in with your password.");
+    }
     try { localStorage.setItem("vt_bio_user_id", SESS.user.id); } catch (_) {}
     await loadProfile();
     go("home");
   } catch (err) {
     const reason = String(err?.message || err || "").toLowerCase();
-    const notRecognized = /not recognized|not recognised|authentication failed|biometric.*(failed|not recognized|not recognised)|fingerprint.*(failed|not recognized|not recognised)|no match|no matching biometric|biometric authentication/.test(reason);
-    const message = notRecognized
-      ? b("Fingerprint not recognized. Please try again or sign in with your password.", "Ba a gane fingerprint ɗin ba. Ka sake gwadawa ko ka shiga da password.")
-      : b("Fingerprint login was cancelled or could not be completed. Please use your password.", "An soke ko an kasa fingerprint login. Da fatan ka yi amfani da password.");
+    const rawCode = String(err?.code ?? err?.errorCode ?? err?.data?.code ?? "").toLowerCase();
+    const code = Number(rawCode);
+    let message;
+    if (/authentication_failed|biometric.*failed|not recognized|not recognised|no match|fingerprint.*not.*match/.test(reason + " " + rawCode)) {
+      message = b("Fingerprint not recognized. Try again or sign in with your password.", "Ba a gane fingerprint ɗin ba. Ka sake gwadawa ko ka shiga da password.");
+    } else if (/lockout|locked_out|too_many_attempts|temporarily_locked/.test(reason + " " + rawCode)) {
+      message = b("Fingerprint is temporarily locked after repeated attempts. Please use your password and try fingerprint later.", "An kulle fingerprint na ɗan lokaci saboda yawan ƙoƙari. Yi amfani da password ka sake gwadawa daga baya.");
+    } else if (/not_available|not_enrolled|hardware_unavailable|biometric_unavailable/.test(reason + " " + rawCode)) {
+      message = b("Fingerprint is unavailable. Check your phone's fingerprint and screen-lock settings, then enable it again.", "Ba a samu fingerprint ba. Duba saitin fingerprint da screen lock na wayarka, sannan ka sake kunnawa.");
+    } else if (/cancel|user_fallback|user_canceled/.test(reason + " " + rawCode)) {
+      message = b("Fingerprint sign-in was cancelled. You can sign in with your password.", "An soke shiga da fingerprint. Za ka iya shiga da password.");
+    } else if (/invalid login credentials|invalid password|invalid user id|wrong password/.test(reason)) {
+      message = b("The saved sign-in details could not be verified. Sign in with your password; your saved fingerprint setup has not been removed.", "Ba a iya tabbatar da bayanan shiga da aka ajiye ba. Shiga da password; ba a cire saitin fingerprint ɗinka ba.");
+    } else if (code === 21 || /no protected credentials/.test(reason)) {
+      try { await window.VTNativeBridge.deleteCredentials(); } catch (_) {}
+      try { localStorage.removeItem("vt_bio_user_id"); } catch (_) {}
+      S.vtBioSaved = false;
+      message = b("Fingerprint credentials need to be set up again. Sign in with your password first.", "Sai an sake saita fingerprint credentials. Da farko shiga da password.");
+    } else {
+      message = b("Fingerprint sign-in could not be completed. Please use your password.", "Ba a kammala shiga da fingerprint ba. Da fatan ka yi amfani da password.");
+    }
     if (m) m.innerHTML = `<div class="auth-error" role="alert">${esc(message)}</div>`;
   }
 }
@@ -1210,7 +1314,9 @@ const V = {};
 /* ---------- welcome / login / sign up ---------- */
 const FLD = (id, icn, ph, type, ac) => `<div class="fld">${ic(icn, "#7b8aa5", 20)}<input class="in" id="${id}" type="${type}" placeholder="${ph}" autocomplete="${ac}"></div>`;
 function setAuthMode(mode) {
+  captureFormDraft("login");
   S.am = mode === "up" ? "up" : "in";
+  VT_LAST_RENDER_SCREEN = null;
   render();
 }
 const authHero = () => `<div class="auth-hero"><div style="position:relative">${LANG()}</div><div class="lg">${LOGO(66)}</div><h1>VoteTrack<br><span>For Sufi</span></h1><p>${b("Your Voice. Your Location. Your Report.", "Muryarka. Wurinka. Rahotonka.")}</p></div>`;
@@ -1716,10 +1822,30 @@ async function postNewsComment(id) {
   try { const p = await q(sb.from("profiles").select("full_name").eq("id", SESS.user.id).single()); await q(sb.from("news_comments").insert({ news_id: id, user_id: SESS.user.id, author: p.data?.full_name || "VoteTrack User", body })); inval("newsdetail" + id); render(); } catch (e) { if (msg) msg.innerHTML = nt(esc(e.message)); }
 }
 async function delNewsComment(id) { if (!confirm(b("Delete this comment?", "Share wannan sharhi?"))) return; try { await q(sb.from("news_comments").delete().eq("id", id)); inval("newsdetail" + S.nid); render(); } catch (e) { alert(e.message); } }
+async function vtShareContent(payload) {
+  const text = String(payload?.text || "");
+  const cancelled = e => /cancel|dismiss|abort/i.test(String(e?.name || "") + " " + String(e?.message || "") + " " + String(e?.code || ""));
+  if (window.VTNativeBridge?.isNative) {
+    try { await window.VTNativeBridge.share(payload); return true; }
+    catch (e) { if (cancelled(e)) return false; }
+  }
+  if (navigator.share) {
+    try { await navigator.share({ title: payload?.title || "VoteTrack For Sufi", text, url: payload?.url || location.href }); return true; }
+    catch (e) { if (cancelled(e)) return false; }
+  }
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); alert(b("Details copied. You can paste and share them.", "An kwafi bayanan. Za ka iya liƙawa ka raba su.")); return true; }
+    const box = document.createElement("textarea"); box.value = text; box.setAttribute("readonly", ""); box.style.cssText = "position:fixed;opacity:0;left:-9999px;top:0"; document.body.appendChild(box); box.select();
+    const copied = document.execCommand("copy"); box.remove();
+    if (copied) { alert(b("Details copied. You can paste and share them.", "An kwafi bayanan. Za ka iya liƙawa ka raba su.")); return true; }
+  } catch (_) {}
+  prompt(b("Copy these details to share:", "Kwafi waɗannan bayanai domin rabawa:"), text);
+  return false;
+}
 async function shareNews(id) {
   const n = D["newsdetail" + id]?.data?.n; if (!n) return;
   const message = `${n.title}\n${n.body || ""}\n${location.href}`;
-  try { if (window.VTNativeBridge?.isNative) await window.VTNativeBridge.share({ title: n.title, text: message, url: location.href }); else if (navigator.share) await navigator.share({ title: n.title, text: message }); else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(message); alert(b("News link copied. You can paste and share it.", "An kwafi link din labarin. Za ka iya liƙawa ka raba.")); } else prompt(b("Copy this news to share:", "Kwafi wannan labari domin rabawa:"), message); } catch (e) { if (e.name !== "AbortError") alert(b("Unable to share this news on this device.", "Ba a iya raba wannan labari a wannan na’ura ba.")); }
+  await vtShareContent({ title: n.title || "VoteTrack For Sufi", text: message, url: location.href });
 }
 
 V.rep = function () {
@@ -1748,8 +1874,7 @@ async function sharePublicReport(id) {
   const r = D["rep" + id]?.data?.r; if (!r) return;
   const loc = [LN[r.lga_id], LN[r.ward_id], LN[r.polling_unit_id]].filter(Boolean).join(" / ");
   const message = `${r.title || b("VoteTrack For Sufi report", "Rahoton VoteTrack For Sufi")}\n${r.public_summary || ""}\n${b("Report code", "Lambar rahoto")}: ${r.report_code || id}${loc ? "\n" + loc : ""}\n${location.href}`;
-  try { if (window.VTNativeBridge?.isNative) await window.VTNativeBridge.share({ title: r.title || "VoteTrack For Sufi", text: message, url: location.href }); else if (navigator.share) await navigator.share({ title: r.title || "VoteTrack For Sufi", text: message }); else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(message); alert(b("Report details copied. You can paste and share them.", "An kwafi bayanan rahoton. Za ka iya liƙawa ka raba.")); } else { prompt(b("Copy this report text to share:", "Kwafi wannan rubutu domin rabawa:"), message); } }
-  catch (e) { if (e.name !== "AbortError") alert(b("Unable to share this report on this device.", "Ba a iya raba wannan rahoto a wannan na’ura ba.")); }
+  await vtShareContent({ title: r.title || "VoteTrack For Sufi", text: message, url: location.href });
 }
 
 async function toggleLike(rid) {
@@ -2736,7 +2861,7 @@ V.pk = function () {
     if (typeof S.vtBioSaved !== "boolean") window.VTNativeBridge.hasCredentials().then(v => { S.vtBioSaved = !!v; if (S.scr === "pk") render(); }).catch(() => { S.vtBioSaved = false; });
     const saved = S.vtBioSaved === true;
     return hd("Fingerprint / Passkey", { back: "profile" }) + `<div class="pg">
-      <div class="card">${b("Confirm your account password. It will be encrypted by the device keystore and protected by face recognition", "Tabbatar da password na account ɗinka. Za a ɓoye shi a cikin device keystore kuma a kare shi da tantance fuska.")}</div>
+      <div class="card">${b("Confirm your account password. It will be stored securely on this device and protected by fingerprint or supported device biometrics", "Tabbatar da password na account ɗinka. Za a adana shi cikin tsaro a wannan waya, tare da kariyar fingerprint ko biometric da wayar ke goyan baya.")}</div>
       <div id="vtBioStatus" class="card">${saved ? okb(b("Fingerprint Login is enabled on this device.", "An kunna Fingerprint Login a wannan waya.")) : b("Fingerprint Login is not enabled yet.", "Ba a kunna Fingerprint Login ba tukuna.")}</div>
       ${saved ? `<button class="btn r" onclick="disableNativeBiometric()">${b("Disable Fingerprint Login", "Kashe Fingerprint Login")}</button>` : `<div class="card"><div class="fld">${ic("lock", "#7b8aa5", 20)}<input class="in" id="vtBioPass" type="password" placeholder="${b("Account password", "Password na account")}" autocomplete="current-password"></div><button class="btn" onclick="enableNativeBiometricFromScreen()">${ic("fp", "#fff", 22)} ${b("Enable Fingerprint Login", "Kunna Fingerprint Login")}</button><div id="pkmsg"></div></div>`}
       <div class="leg">${b("You can still log in with your password at any time.", "Za ka iya ci gaba da shiga da password a kowane lokaci.")}</div>
@@ -2896,7 +3021,7 @@ render();
 setInterval(() => { if (PEND.length && navigator.onLine && SESS) flushQ() }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && PEND.length && navigator.onLine) reauth().then(flushQ) });
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => { }));
-{ const sp = document.createElement("div"); sp.id = "splash"; sp.innerHTML = `<div>${LOGO(96)}<h1>VoteTrack For Sufi</h1><p>${b("Your Voice. Your Location. Your Report.", "Muryarka. Wurinka. Rahotonka.")}</p></div>`; document.body.appendChild(sp); setTimeout(() => sp.remove(), 1600) }
+{ const sp = document.createElement("div"); sp.id = "splash"; sp.innerHTML = `<div>${LOGO(96)}<h1>VoteTrack For Sufi</h1><p>${b("Your Voice. Your Location. Your Report.", "Muryarka. Wurinka. Rahotonka.")}</p></div>`; document.body.appendChild(sp); setTimeout(() => sp.remove(), 650) }
 
 </script>
 <script>
@@ -2909,7 +3034,8 @@ if ("serviceWorker" in navigator) addEventListener("load", () => navigator.servi
   document.addEventListener('touchstart',e=>{if(VT_ACTIVE_OVERLAY||VT_REFRESHING||e.touches.length!==1)return;const t=e.target;if(t?.closest?.('button,input,textarea,select,a,nav'))return;const sc=document.scrollingElement;const top=Math.max(window.scrollY||0,sc?.scrollTop||0);if(top>2)return;startY=e.touches[0].clientY;pulling=true;},{passive:true});
   document.addEventListener('touchend',e=>{if(!pulling)return;pulling=false;const endY=e.changedTouches?.[0]?.clientY||startY;if(endY-startY>=threshold)refreshAll();},{passive:true});
   document.addEventListener('touchcancel',()=>{pulling=false;},{passive:true});
-  setInterval(()=>{if(!document.hidden&&!VT_OFFLINE&&!VT_REFRESHING)refreshCurrentScreen();},60000);
+  // Do not refresh and rebuild the whole screen in the background while a user is filling a form.
+  // Pull-to-refresh and network-restored events remain available.
   let vtLastHomeBack=0;
   window.VTAndroidBack=()=>{
     if(VT_ACTIVE_OVERLAY||history.state?.vtOverlay){history.back();return true;}
